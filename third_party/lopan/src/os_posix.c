@@ -401,11 +401,24 @@ internal b32 pipe_ours(int ends[2]) {
 /* fork, with no pipe of ours half made (see above) */
 internal pid_t fork_ours(void) {
     pthread_mutex_lock(&g_start_lock);
+    /* no signal gets through until the child has the handlers off: one of ours would take it there, and what is started then
+     * would never hear that it was to end */
+    sigset_t all, before;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &before);
     pid_t pid = fork();
     if (pid != 0) {
+        pthread_sigmask(SIG_SETMASK, &before, 0);
         pthread_mutex_unlock(&g_start_lock); /* (the child never takes it: it execs or exits) */
         return pid;
     }
+    int const ends[3] = { SIGTERM, SIGINT, SIGHUP };
+    for (u32 i = 0; i < ArrayCount(ends); i++) {
+        struct sigaction now;
+        if (sigaction(ends[i], 0, &now) == 0 && now.sa_handler != SIG_IGN)
+            signal(ends[i], SIG_DFL);
+    }
+    signal(SIGPIPE, SIG_DFL); /* (we don't want it, child_start; one that writes for nobody ends by it) */
     /* A thread of the window's has its signals blocked (SDL does that), and
      * a program started from there would be too: SIGTERM could not end it */
     sigset_t none;

@@ -6,6 +6,9 @@
 # no NAME is given; one that fails to build is left out (its files are
 # then shown as text).
 set -u
+# from a git hook GIT_DIR is set, and git -C would go to that repository all the same: the checkout below would be made in it
+# shellcheck disable=SC2046 # a list of names
+unset $(git rev-parse --local-env-vars)
 cc=${CC:-cc}
 cache=${XDG_CACHE_HOME:-${LOCALAPPDATA:-$HOME/.cache}}/lopan/grammar-src
 mkdir -p dist/lang "$cache"

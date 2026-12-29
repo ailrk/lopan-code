@@ -5,6 +5,9 @@
 # What lopan and lopan-code have in common is lopan's: the format of a map, how a question and an answer are written, the
 # layer beneath them, and what both are tested with. It stands here as a copy that nobody changes.
 set -eu
+# from a git hook GIT_DIR is set, and git -C would go to that repository all the same: it would be the wrong one
+# shellcheck disable=SC2046 # a list of names
+unset $(git rev-parse --local-env-vars)
 root=$(cd "$(dirname "$0")/.." && pwd)
 copy=$root/third_party/lopan
 what="LICENSE

@@ -1,0 +1,22 @@
+// cbelt's types for code.h
+
+// What a project gives (a file's text, the root) is its own, in 'r. A refresh reads the disk again and lets go of what
+// was: nothing from before is good after it
+type Project ('r : region) where 'r != scratch
+
+type ProjImport ('r : region)
+ProjImport.from : String8 'r
+ProjImport.target : String8 'r
+ProjImport.to : String8 'r
+ProjImport.line : Ix line
+
+Code_Refresh : clears Project 'r ptr -> b32
+Code_Touch : Project 'r ptr -> unit
+Code_Root : Project 'r ptr -> String8 'r
+Code_Text : Project 'r ptr -> String8 'a -> String8 'r
+Code_FileAsMapped : Project 'r ptr -> String8 'a -> String8 'b -> b32
+Code_Imports : Project 'r ptr -> Arena 's ptr -> u32 ptr -> ProjImport 's ptr 's
+
+// what isn't wanted is 0
+Code_Edit : Project 'r ptr -> Index 'x ptr -> String8 'a -> clears Out 'u ptr option -> clears Out 'm ptr option
+    -> clears Out 'n ptr option -> b32

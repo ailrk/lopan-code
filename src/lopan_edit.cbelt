@@ -1,0 +1,171 @@
+// cbelt's types for lopan_edit.c
+
+// Everything an edit works with is good for as long as it: its own arena's, and what the project and the index hold
+type Change ('r : region)
+Change.path : String8 'r
+Change.text : String8 'r
+Change.expect : String8 'r
+Change.from : String8 'r
+Change.to : String8 'r
+Change.before : String8 'r
+type ChangeSlice ('s : region) ('r : region)
+type Changes ('s : region) ('r : region)
+
+type Str8Slice ('s : region) ('r : region)
+type Str8Array ('s : region) ('r : region)
+type NodeSlice ('r : region)
+NodeSlice.v : Ix node ptr 'r
+type NodeArray ('r : region)
+NodeArray.v : Ix node ptr 'r
+
+type MadeDir ('r : region)
+MadeDir.next : MadeDir 'r ptr 'r option
+MadeDir.full : String8 'r
+
+type Edit ('r : region) where 'r != scratch
+Edit.p : Project 'r ptr 'r
+Edit.ix : Index 'r ptr 'r
+Edit.arena : Arena 'r ptr 'r
+Edit.changes : Changes 'r 'r
+Edit.made : MadeDir 'r ptr 'r option
+Edit.error : String8 'r
+Edit.now : String8 'r
+Edit.stale : Str8Array 'r 'r
+Edit.unimportable : String8 'r
+
+node_of : Index 'r ptr -> Ix node -> Node 'r ptr 'r
+ref_of : Index 'r ptr -> Ix ref -> Ref 'r ptr 'r
+fail : Edit 'r ptr -> char const ptr -> String8 'a -> b32
+literal : char const ptr 'a -> String8 'a
+is_kind : Node 'r const ptr -> char const ptr -> b32
+file_of : Index 'r ptr -> Ix node -> Ix node
+text_of : Edit 'r ptr -> String8 'a -> String8 'r
+change : Edit 'r ptr -> String8 'a -> String8 'r -> b32 -> b32 -> b32
+change_moved : Edit 'r ptr -> String8 'a -> String8 'b -> String8 'r -> b32
+
+// a text cut into its lines: line n begins at at[n - 1]
+type LineStarts ('r : region)
+LineStarts.v : u32 ptr 'r by Ix line
+type Lines ('r : region)
+Lines.text : String8 'r
+Lines.at : LineStarts 'r
+Lines.count : Ix line
+lines_of : Arena 'r ptr -> String8 'r -> Lines 'r
+lines_get : Lines 'r ptr -> Ix line -> Ix line -> String8 'r
+line_blank : Lines 'r ptr -> Ix line -> b32
+with_newline : Arena 'r ptr -> String8 'r -> String8 'r
+cut_lines : Arena 'r ptr -> String8 'r -> Ix line -> Ix line -> String8 'r
+paste_lines : Arena 'r ptr -> String8 'r -> Ix line -> String8 'r -> String8 'r
+
+good_path : String8 'a -> b32
+exists_on_disk : Edit 'r ptr -> String8 'a -> b32
+// NODE_NONE, and e->error says why
+node_checked : Edit 'r ptr -> String8 'a -> String8 'b -> Ix node
+move_tree : Edit 'r ptr -> Ix node -> String8 'r -> String8 'r -> b32
+
+path_dir : String8 'a -> String8 'a
+path_no_ext : String8 'a -> String8 'a
+path_between : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'r
+moved_path : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> String8 'r
+stem_of : String8 'a -> u32 -> String8 'a
+word_char : u8 -> b32
+dotted : Arena 'r ptr -> String8 'a -> String8 'r
+has_word : String8 'a -> String8 'b -> b32
+word_ends : String8 'a -> usize -> String8 'b -> String8 'c -> b32
+replace_words : Arena 'r ptr -> String8 'r -> String8 'a -> String8 'b -> String8 'c -> u32 ptr -> String8 'r
+
+type Renamed ('r : region)
+Renamed.file : String8 'r
+Renamed.old : String8 'r
+Renamed.fresh : String8 'r
+type RenamedSlice ('s : region) ('r : region)
+type RenamedArray ('s : region) ('r : region)
+type ImportFix ('r : region)
+ImportFix.renamed : RenamedArray 'r 'r
+ImportFix.roots : Str8Array 'r 'r
+ImportFix.aliased : RenamedArray 'r 'r
+
+renamed_has : ImportFix 'r ptr -> String8 'a -> b32
+root_add : Edit 'r ptr -> ImportFix 'r ptr -> String8 'r -> unit
+import_find : Edit 'r ptr -> String8 'a -> String8 'r -> String8 'r ptr -> b32 ptr -> usize
+named_from_root : String8 'a -> String8 'b -> b32
+import_fresh : Edit 'r ptr -> ImportFix 'r ptr -> ProjImport 'r ptr -> String8 'a -> String8 'r -> b32 -> b32
+    -> String8 'r
+is_python : String8 'a -> b32
+name_importable : String8 'a -> String8 'b -> b32
+stale_add : Edit 'r ptr -> String8 'r -> String8 'r -> unit
+says_name : String8 'a -> String8 'b -> b32
+stale_if_python : Edit 'r ptr -> ProjImport 'r ptr -> String8 'a -> String8 'r -> String8 'r -> unit
+python_stem : String8 'a -> String8 'a
+relative_stem : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r
+relative_fresh : Edit 'r ptr -> ProjImport 'r ptr -> String8 'r -> String8 'r -> String8 'r
+
+py_char : u8 -> b32
+py_skip : String8 'a -> usize -> b32 -> usize
+py_word : String8 'a -> usize -> b32 -> usize ptr -> String8 'a
+py_alias : String8 'a -> usize -> b32 -> usize ptr -> String8 'a
+py_imports_whole : String8 'a -> usize -> b32
+py_as : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r
+type PyFrom ('r : region)
+PyFrom.called : String8 'r
+py_from : String8 'a -> usize -> String8 'b -> String8 'c -> PyFrom 'a
+py_import_gives : String8 'a -> String8 'b -> b32
+py_gives : String8 'a -> String8 'b -> b32
+
+fix_from_package : Edit 'r ptr -> ImportFix 'r ptr -> ProjImport 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32
+fix_one_import : Edit 'r ptr -> ImportFix 'r ptr -> ProjImport 'r ptr -> String8 'r -> String8 'r -> b32
+module_root : Edit 'r ptr -> ImportFix 'r ptr -> String8 'r -> String8 'r -> String8 'a -> String8 'r ptr -> b32
+rename_unimported : Edit 'r ptr -> ImportFix 'r ptr -> String8 'r -> String8 'r -> unit
+all_modules : Edit 'r ptr -> String8 'r
+rename_everywhere : Edit 'r ptr -> ImportFix 'r ptr -> String8 'a -> String8 'r -> String8 'r -> b32
+fix_own_package : Edit 'r ptr -> ImportFix 'r ptr -> String8 'r -> String8 'r -> b32
+type Imports ('s : region) ('r : region)
+imports_of : Edit 'r ptr -> Imports 'r 'r
+fix_imports : Edit 'r ptr -> String8 'r -> String8 'r -> b32
+
+remove_tree : Edit 'r ptr -> Ix node -> b32
+real_parent_of : Index 'r ptr -> Ix node -> Ix node
+last_child_line : Index 'r ptr -> Ix node -> Ix line
+landing_line : Edit 'r ptr -> Ix node -> Ix node -> Lines 'r ptr -> Ix line
+op_move : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> String8 'r -> b32
+op_remove : Edit 'r ptr -> String8 'r -> String8 'r -> b32
+op_write : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32
+op_insert : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32
+op_rename : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32
+op_new : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32
+
+Site.line : Ix line
+type SiteSlice ('r : region)
+type Sites ('r : region)
+cmp_site : Site const ptr -> Site const ptr -> int
+name_char : u8 -> b32
+
+emit : clears Out 'o ptr -> char const ptr -> String8 'a -> String8 'b -> b32 -> unit
+left_there : Edit 'r ptr -> Change 'r ptr -> String8 'r
+emit_put : clears Out 'o ptr -> String8 'a -> String8 'b -> u32 -> String8 'c -> String8 'd -> unit
+emit_other : clears Out 'o ptr -> char const ptr -> String8 'a -> String8 'a -> String8 'a -> unit
+mode_read : String8 'a -> u32 -> u32
+type DirWas ('r : region)
+DirWas.path : String8 'r
+type DirsWas ('s : region) ('r : region)
+type DirsWasArray ('s : region) ('r : region)
+cmp_dir_was : DirWas 'a const ptr -> DirWas 'b const ptr -> int
+dirs_before : Edit 'r ptr -> String8 'a -> DirsWas 'r 'r
+dir_became : Edit 'r ptr -> String8 'a -> String8 'b -> b32 -> String8 'r
+emit_dirs_gone : Edit 'r ptr -> clears Out 'o ptr -> String8 'a -> DirsWas 'r 'r -> b32 -> unit
+make_dirs_of : Edit 'r ptr -> String8 'a -> String8 'b -> String8 'c -> unit
+remove_empty_dirs : Edit 'r ptr -> String8 'a -> unit
+changes_write : Edit 'r ptr -> String8 'a -> b32
+changes_put_back : Edit 'r ptr -> String8 'a -> clears Out 'u ptr option -> unit
+folders_left : Edit 'r ptr -> String8 'a -> String8 'r
+other_now : Edit 'r ptr -> String8 'a -> OS_Stat
+plain_verb : String8 'a -> b32
+
+type OpFields ('r : region)
+OpFields.v : String8 'r ptr 'r
+op_fields : Edit 'r ptr -> String8 'a -> OpFields 'r ptr -> u32
+change_of : Edit 'r ptr -> String8 'a -> b32
+op_plain : Edit 'r ptr -> OpFields 'r ptr -> b32
+// what is made in the arena, and what the project and the index hold, are taken for one place
+edit_make : Project 'p ptr -> Index 'x ptr -> Arena 'r ptr 'r -> Edit 'r
+done_before : Edit 'r ptr -> String8 'a -> unit

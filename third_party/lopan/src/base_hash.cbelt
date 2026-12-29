@@ -1,0 +1,7 @@
+// cbelt's types for base_hash.h
+
+HashBegin : HashCtx ptr -> unit
+HashUpdate : HashCtx ptr -> String8 'a -> unit
+HashEnd : HashCtx ptr -> Hash
+HashToHex : Arena 'r ptr -> Hash -> String8 'r
+HashBytes : String8 'a -> Hash

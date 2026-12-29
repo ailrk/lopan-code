@@ -1,0 +1,13 @@
+// cbelt's types for os.h: what lopan-code's checked files call
+
+type OS_DirEntries ('r : region)
+OS_DirEntries.names : String8 'r ptr 'r
+OS_DirEntries.kinds : u8 ptr 'r
+
+OS_StatPath : String8 'a -> OS_Stat
+OS_FileRead : Arena 'r ptr -> String8 'a -> String8 'r
+OS_FileWrite : String8 'a -> String8 'b -> b32
+OS_SetMode : String8 'a -> u32 -> b32
+OS_MakeDirs : String8 'a -> b32
+OS_Remove : String8 'a -> b32
+OS_DirListKinds : Arena 'r ptr -> String8 'a -> OS_DirEntries 'r

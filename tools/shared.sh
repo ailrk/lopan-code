@@ -44,7 +44,8 @@ check)
     trap 'rm -rf "$t"' EXIT
     commit=$(cat "$copy/COMMIT")
     at "$commit" "$t/lopan"
-    diff -r -x COMMIT -x README.md "$t/lopan" "$copy" || { echo "third_party/lopan is not what lopan has at $commit"; exit 1; }
+    # (*.cbelt: the types of these files, for cbelt's checker; to go to lopan)
+    diff -r -x COMMIT -x README.md -x '*.cbelt' "$t/lopan" "$copy" || { echo "third_party/lopan is not what lopan has at $commit"; exit 1; }
     echo "third_party/lopan is as in lopan at $commit"
     ;;
 *) sed -n 's/^# //p' "$0" | head -2; exit 2 ;;

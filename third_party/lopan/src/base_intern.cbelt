@@ -1,0 +1,14 @@
+// cbelt's types for base_intern.h
+
+// 't: what the numbers of this table are the numbers of. Two tables number apart
+type Intern ('t : thing) ('r : region)
+Intern.text : own Arena 'r ptr 'r option
+Intern.list : own Arena 'r ptr 'r option
+Intern.slot_arena : own Arena 'r ptr 'r option
+Intern.slots : u32 ptr 'r
+
+Intern_Id : Intern 't 'r ptr -> String8 'a -> Ix 't
+Intern_Str : Intern 't 'r ptr -> Ix 't -> String8 'r
+Intern_Keep : Intern 't 'r ptr -> String8 'a -> String8 'r
+Intern_Bytes : Intern 't 'r ptr -> usize
+Intern_Release : own Intern 't 'r ptr -> unit

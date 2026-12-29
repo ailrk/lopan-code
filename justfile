@@ -72,9 +72,14 @@ unit:
     {{cc}} {{warn}} -Isrc -g -O1 {{san}} {{common}} {{code}} tests/unit.c {{libs}} -o dist/unit{{exe}}
     ./dist/unit
 
-# unit tests, then end to end and the properties on the sanitizer build (lopan-ts fuzzed with AddressSanitizer on), then end to
-# end on the optimized one, on a disk like a Mac's where there can be one, then all it says against what it was (tests/golden.sh)
-test: unit debug
+# the types in src/*.cbelt, checked against the code
+types:
+    sh tests/types.sh -I{{shared}}/src
+
+# the types and the unit tests, then end to end and the properties on the sanitizer build (lopan-ts fuzzed with
+# AddressSanitizer on), then end to end on the optimized one, on a disk like a Mac's where there can be one, then all it says
+# against what it was (tests/golden.sh)
+test: types unit debug
     sh tests/run.sh dist/lopan-code
     just props-run "-g -O1 {{san}}"
     just build

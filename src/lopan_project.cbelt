@@ -36,7 +36,7 @@ PSite.name : String8 'r
 PSite.node : PlaceAt
 
 type PFile ('r : region)
-PFile.path : String8 'r
+PFile.path : InProject 'r
 PFile.hash : String8 'r
 PFile.text : String8 'r
 PFile.head : String8 'r
@@ -64,10 +64,10 @@ FrontCmd.argv : String8 'r ptr 'r
 FrontCmd.line : String8 'r
 FrontCmd.proc : OS_Proc
 type CoPair ('r : region)
-CoPair.a : String8 'r
-CoPair.b : String8 'r
+CoPair.a : InProject 'r
+CoPair.b : InProject 'r
 type Hunk ('r : region)
-Hunk.path : String8 'r
+Hunk.path : InProject 'r
 Hunk.old : String8 'r
 type Kepts ('s : region) ('r : region)
 type KeptArray ('s : region) ('r : region)
@@ -77,15 +77,15 @@ Kept.raw : String8 'r
 
 Project.arena : own Arena 'r ptr 'r
 Project.file_arena : own Arena 'r ptr 'r
-Project.root : String8 'r
+Project.root : OnDisk 'r
 Project.name : String8 'r
-Project.home : String8 'r
+Project.home : OnDisk 'r
 Project.grain : String8 'r
 Project.files : PFile 'r ptr 'r by FileAt
 Project.exts : FrontExt 'r ptr 'r
 Project.cmds : FrontCmd 'r ptr 'r by FrontAt
 Project.pairs : CoPairArray 'r 'r
-Project.repos : String8 'r ptr 'r
+Project.repos : InProject 'r ptr 'r
 Project.hunks : Hunk 'r ptr 'r
 Project.hunk_arena : own Arena 'r ptr 'r option
 Project.watch : own OS_Watch 'r ptr 'r option

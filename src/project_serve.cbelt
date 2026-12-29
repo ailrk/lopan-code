@@ -22,16 +22,16 @@ serve_ahead : Serving 'r 'l ptr -> unit
 serve_part : Serving 'r 'l ptr -> clears Out 'o ptr -> unit
 serve_changes : Serving 'r 'l ptr -> Index 'x ptr -> Sums 'n -> u64 -> clears Out 'o ptr -> b32
 serve_index_delta : Serving 'r 'l ptr -> Project 'r ptr 'r -> Served 'l ptr -> String8 'a -> clears Out 'o ptr -> unit
-paints_of : Project 'r ptr -> String8 'a -> Paints 'r
-hunks_of : Project 'r ptr -> Arena 's ptr -> String8 'a -> ProjHunks 's 's
-serve_paints : Project 'r ptr -> String8 'a -> clears Out 'o ptr -> unit
-serve_hunks : Project 'r ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> unit
+paints_of : Project 'r ptr 'r -> String8 'a -> Paints 'r
+hunks_of : Project 'r ptr 'r -> Arena 's ptr -> String8 'a -> ProjHunks 's 's
+serve_paints : Project 'r ptr 'r -> String8 'a -> clears Out 'o ptr -> unit
+serve_hunks : Project 'r ptr 'r -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> unit
 refresh_flag : String8 'a -> char const ptr -> b32
-serve_greeting : Project 'r ptr -> Arena 's ptr -> clears Out 'o ptr -> unit
+serve_greeting : Project 'r ptr 'r -> Arena 's ptr -> clears Out 'o ptr -> unit
 serve_layer : Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> b32
 // another project from here on, or none
 serve_open : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> String8 static
-serve_grain : clears Serving 'r 'l ptr -> Project 'r ptr -> Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> b32
+serve_grain : clears Serving 'r 'l ptr -> Project 'r ptr 'r -> Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> b32
 serve_refresh : clears Serving 'r 'l ptr -> clears Project 'r ptr 'r -> Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> unit
 serve_one : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> String8 'b -> clears Out 'o ptr -> String8 static
 serve_over : clears Serving 'r 'l ptr -> unit

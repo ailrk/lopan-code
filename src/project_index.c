@@ -1376,6 +1376,6 @@ void Code_Index(Project *p, Index *ix) {
 /* What can be made again (what the frontends said, what the layers found)
  * goes to the user's cache, never into the project: deleting it costs
  * time and nothing else. */
-String8 Code_CachePath(Project *p, Arena *arena, char const *name) {
+OnDisk Code_CachePath(Project *p, Arena *arena, char const *name) {
     return Lopan_CachePath(arena, p->root, p->name, p->grain, name);
 }

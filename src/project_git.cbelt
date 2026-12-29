@@ -1,6 +1,6 @@
 // cbelt's types for project_git.c, a part of lopan_project.c
 
-cochange_in : Project 'r ptr -> String8 'r -> unit
+cochange_in : Project 'r ptr -> InProject 'r -> unit
 cochange : Project 'r ptr -> unit
 // the hunks known are let go
 uncommitted : clears Project 'r ptr -> unit
@@ -15,5 +15,5 @@ GitSaid.value : String8 'r
 type GitSaids ('s : region) ('r : region)
 // a name is kept as it is, and so has to last as long
 filter_take : FiltersTaken 'r ptr -> Arena 'r ptr -> String8 'r -> unit
-filters_taken : Arena 'r ptr -> String8 'a -> FiltersTaken 'r
-hunks_unfiltered : FiltersTaken 'f const ptr -> String8 'a -> String8 'b -> HunkArray 'r 'r ptr -> u32 -> unit
+filters_taken : Arena 'r ptr -> OnDisk 'a -> FiltersTaken 'r
+hunks_unfiltered : FiltersTaken 'f const ptr -> OnDisk 'a -> InProject 'b -> HunkArray 'r 'r ptr -> u32 -> unit

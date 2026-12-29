@@ -19,7 +19,7 @@ internal Strs strs_of(String8 const *v, u32 count) {
 #undef CBELT_UNSAFE
 
 /* (Every question to git goes through here: above) */
-String8 Git_Ask(Arena *arena, String8 dir, String8 const *args, u32 count, String8 input, i32 *code) {
+String8 Git_Ask(Arena *arena, OnDisk dir, String8 const *args, u32 count, String8 input, i32 *code) {
     char const *const first[] = {
         "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false",
         /* a clone without all of its past fetches what it lacks, by a program that its address may name */
@@ -96,7 +96,7 @@ internal void filter_take(FiltersTaken *f, Arena *arena, String8 name) {
     }
 }
 
-internal FiltersTaken filters_taken(Arena *arena, String8 where) {
+internal FiltersTaken filters_taken(Arena *arena, OnDisk where) {
     FiltersTaken f = { 0 };
     String8 ask[] = { Str8Lit("config"),       Str8Lit("-z"),           Str8Lit("--includes"),
                       Str8Lit("--show-scope"), Str8Lit("--get-regexp"), Str8Lit("^(filter|lfs\\.extension|hook)\\.") };
@@ -154,7 +154,7 @@ GrowingArray(HunkArray, Hunks, Hunk);
 
 /* Of the files compared without their filter nothing is known: how they are kept is not how they lie there. The hunks of
  * such files, from list[from] on, are taken out */
-internal void hunks_unfiltered(FiltersTaken const *f, String8 where, String8 prefix, HunkArray *list, u32 from) {
+internal void hunks_unfiltered(FiltersTaken const *f, OnDisk where, InProject prefix, HunkArray *list, u32 from) {
     if (!f->count || from == list->count)
         return;
     Arena *arena = ArenaAlloc(GB(1));
@@ -188,9 +188,9 @@ internal void hunks_unfiltered(FiltersTaken const *f, String8 where, String8 pre
 Slice(Pairs, u64);
 GrowingArray(PairArray, Pairs, u64);
 
-internal void cochange_in(Project *p, String8 prefix) {
+internal void cochange_in(Project *p, InProject prefix) {
     Arena *arena = p->arena;
-    String8 where = prefix.size ? Str8PathJoin(arena, p->root, prefix) : p->root;
+    OnDisk where = prefix.size ? Str8PathJoin(arena, p->root, prefix) : p->root;
     String8 ask[] = {
         Str8Lit("log"),
         Str8Lit("--no-merges"),
@@ -282,8 +282,8 @@ internal void uncommitted(Project *p) {
     Arena *strings = ArenaAlloc(GB(1));
     HunkArray list = { 0 };
     for (u32 rp = 0; rp < p->repo_count; rp++) {
-        String8 prefix = p->repos[rp];
-        String8 where = prefix.size ? Str8PathJoin(strings, p->root, prefix) : p->root;
+        InProject prefix = p->repos[rp];
+        OnDisk where = prefix.size ? Str8PathJoin(strings, p->root, prefix) : p->root;
         {
             FiltersTaken *filters = PushStruct(strings, FiltersTaken);
             *filters = filters_taken(strings, where);

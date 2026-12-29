@@ -671,7 +671,7 @@ internal void assemble(Project *p, PFile *f, FDefs defs, FAliases aliases) {
 
 /* ---- running the plugins ---- */
 
-internal FileAt file_find(Project *p, String8 path) {
+internal FileAt file_find(Project *p, InProject path) {
 #define CBELT_UNSAFE "one past the last file"
     FileAt lo = 0, hi = p->file_count;
 #undef CBELT_UNSAFE

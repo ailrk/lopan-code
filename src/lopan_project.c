@@ -81,7 +81,8 @@ typedef struct {
 } PSite; /* where a definition's own name is written */
 
 typedef struct {
-    String8 path, hash, text, head;
+    InProject path;
+    String8 hash, text, head;
     u64 size, mtime;
     u32 lines, cols, wraps, wraps_full;
     FrontAt front; /* NONE: no plugin for it */
@@ -138,7 +139,7 @@ typedef struct {
 Slice(CoPairs, CoPair);
 GrowingArray(CoPairArray, CoPairs, CoPair);
 typedef struct {
-    String8 path;
+    InProject path;
     u32 line0, line1;
     b32 only_removed;
     String8 old;
@@ -156,7 +157,8 @@ internal String8 paints_pack(Arena *arena, String8 raw);
 struct Project {
     Arena *arena;      /* everything that lives as long as the project */
     Arena *file_arena; /* the PFile array of the current listing */
-    String8 root, name, home, grain;
+    OnDisk root, home;
+    String8 name, grain;
     b32 file_grain;  /* grain "file": files are the places; what is inside them is read, not shown */
     b32 iface_grain; /* grain "interface": definitions as usual, a function shown as its head alone */
     u32 file_count;
@@ -168,7 +170,7 @@ struct Project {
     CoPairArray pairs;
     /* the git work trees in it: "" when the project is one; else the
      * repositories found inside a folder that is not one itself */
-    String8 repos[256];
+    InProject repos[256];
     u32 repo_count;
     u32 hunk_count;
     Hunk *hunks COUNTED(hunk_count);
@@ -436,7 +438,7 @@ internal u64 front_idle_ms(void) {
 
 /* ---- open, refresh ---- */
 
-Project *Code_Open(String8 root, String8 grain, u32 flags) {
+Project *Code_Open(OnDisk root, String8 grain, u32 flags) {
     Arena *arena = ArenaAlloc(GB(32));
     Project *p = PushStruct(arena, Project);
     p->arena = arena;
@@ -610,7 +612,7 @@ u32 Code_FrontendsRunning(Project *p) {
     }
     return running;
 }
-String8 Code_Root(Project *p) {
+OnDisk Code_Root(Project *p) {
     return p->root;
 }
 u64 Code_LastMs(Project *p) {
@@ -623,7 +625,7 @@ u32 Code_FrontendCount(Project *p) {
     return p->cmd_count; /* of a project here; a source elsewhere reads its own way */
 }
 
-ProjHunk *Code_Hunks(Project *p, Arena *arena, String8 path, u32 *count) {
+ProjHunk *Code_Hunks(Project *p, Arena *arena, InProject path, u32 *count) {
     *count = 0;
     u32 n = 0;
     for (u32 i = 0; i < p->hunk_count; i++)
@@ -723,7 +725,7 @@ internal String8 paints_pack(Arena *arena, String8 raw) {
     return packed;
 }
 
-Paint *Code_Paint(Project *p, String8 path, u32 *count) {
+Paint *Code_Paint(Project *p, InProject path, u32 *count) {
     FileAt at = file_find(p, path);
     if (at == NONE) {
         *count = 0;
@@ -755,7 +757,7 @@ Paint *Code_Paint(Project *p, String8 path, u32 *count) {
 /* A file's text, read from disk the first time it is asked for and kept
  * from then on: most files are never shown, and a big project's text is
  * gigabytes. What is kept stays where it is while the project is open. */
-String8 Code_Text(Project *p, String8 path) {
+String8 Code_Text(Project *p, InProject path) {
     FileAt at = file_find(p, path);
     if (at == NONE)
         return (String8){ 0 };
@@ -772,7 +774,7 @@ String8 Code_Text(Project *p, String8 path) {
 
 /* Is the file still what the map was made of? `now` is its bytes as read
  * this moment. True for a file the project doesn't know (a new one). */
-b32 Code_FileAsMapped(Project *p, String8 path, String8 now) {
+b32 Code_FileAsMapped(Project *p, InProject path, String8 now) {
     FileAt at = file_find(p, path);
     if (at == NONE)
         return b_true;

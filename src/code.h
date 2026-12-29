@@ -18,6 +18,11 @@
 #include "lopan_table.h"
 #include "lopan_wire.h"
 
+/* Where a file or folder is: in its project ("src/x.c"), and on the disk ("/home/.../src/x.c"). Where the user's files are
+ * written the two are types of their own (Path, Full in lopan_edit.c) */
+typedef String8 InProject;
+typedef String8 OnDisk;
+
 /* a text of the program's own, which ends in a 0 */
 static inline String8 literal(char const *s) {
     return Str8C(s);
@@ -48,25 +53,25 @@ static inline Attr *attr_of(Index *ix, u32 at) {
 
 typedef struct Project Project;
 
-Project *Code_Open(String8 root, String8 grain,
-                   u32 flags); /* 0: root is not a directory. flags: Proj_Quiet and so on */
-void Code_Close(Project *p);   /* stops what it keeps running, frees it */
-b32 Code_Changed(Project *p);  /* cheap: might Code_Refresh find something? */
-void Code_Touch(Project *p);   /* the next refresh looks, whatever the watch says */
+Project *Code_Open(OnDisk root, String8 grain, u32 flags); /* 0: root is not a directory. flags: Proj_Quiet and so on */
+void Code_Close(Project *p);                               /* stops what it keeps running, frees it */
+b32 Code_Changed(Project *p);                              /* cheap: might Code_Refresh find something? */
+void Code_Touch(Project *p);                               /* the next refresh looks, whatever the watch says */
 /* look at the disk again; true if anything changed. Only changed files are read and given to their plugin */
 b32 Code_Refresh(Project *p);
 void Code_Index(Project *p, Index *ix); /* the whole index, from memory, into an empty one; linked */
-String8 Code_Root(Project *p);
-String8 Code_CachePath(Project *p, Arena *arena, char const *name); /* empty if the system has no cache */
-String8 Code_Text(Project *p, String8 path);                        /* a file's text; empty if none */
-Paint *Code_Paint(Project *p, String8 path, u32 *count);
+OnDisk Code_Root(Project *p);
+OnDisk Code_CachePath(Project *p, Arena *arena, char const *name); /* empty if the system has no cache */
+String8 Code_Text(Project *p, InProject path);                     /* a file's text; empty if none */
+Paint *Code_Paint(Project *p, InProject path, u32 *count);
 /* what of a file differs from the last commit (git diff), copied into `arena` */
-ProjHunk *Code_Hunks(Project *p, Arena *arena, String8 path, u32 *count);
-b32 Code_FileAsMapped(Project *p, String8 path, String8 now); /* its bytes now are those the map was made of */
+ProjHunk *Code_Hunks(Project *p, Arena *arena, InProject path, u32 *count);
+b32 Code_FileAsMapped(Project *p, InProject path, String8 now); /* its bytes now are those the map was made of */
 /* every import that names a file of the project: where it is written, the
  * target as written, and the file it was taken to mean */
 typedef struct {
-    String8 from, target, to;
+    InProject from, to;
+    String8 target;
     u32 line;
 } ProjImport;
 ProjImport *Code_Imports(Project *p, Arena *arena, u32 *count);
@@ -81,7 +86,7 @@ u32 Code_FrontendCount(Project *p);
 
 /* what git says, asked in `dir`, with nothing run that the repository's own configuration names. args: its command and what
  * follows; before it, `-c` and a setting, each apart */
-String8 Git_Ask(Arena *arena, String8 dir, String8 const *args, u32 count, String8 input, i32 *code);
+String8 Git_Ask(Arena *arena, OnDisk dir, String8 const *args, u32 count, String8 input, i32 *code);
 
 /* lines and widest line of a text (tabs are 4 wide) */
 void Scan_TextMetrics(String8 text, u32 *lines, u32 *cols);

@@ -1,5 +1,8 @@
 // cbelt's types for code.h
 
+newtype InProject ('r : region) = String8
+newtype OnDisk ('r : region) = String8
+
 // What a project gives (a file's text, the root) is its own, in 'r. A refresh reads the disk again and lets go of what
 // was: nothing from before is good after it
 type Project ('r : region) where 'r != scratch
@@ -11,27 +14,27 @@ edge_of : Index 'x ptr -> Ix edge -> Edge 'x ptr 'x
 attr_of : Index 'x ptr -> u32 -> Attr 'x ptr 'x
 
 type ProjImport ('r : region)
-ProjImport.from : String8 'r
+ProjImport.from : InProject 'r
 ProjImport.target : String8 'r
-ProjImport.to : String8 'r
+ProjImport.to : InProject 'r
 ProjImport.line : Ix line
 
 type ProjHunk ('r : region)
 ProjHunk.old : String8 'r
 
 // 0: root is not a directory
-Code_Open : String8 'a -> String8 'b -> u32 -> own Project 's ptr 's option
+Code_Open : OnDisk 'a -> String8 'b -> u32 -> own Project 's ptr 's option
 Code_Close : own Project 'r ptr option -> unit
 Code_Changed : Project 'r ptr -> b32
 Code_Touch : Project 'r ptr -> unit
 Code_Refresh : clears Project 'r ptr 'r -> b32
 Code_Index : Project 'r ptr 'r -> Index 'x ptr 'x -> unit
-Code_Root : Project 'r ptr -> String8 'r
-Code_CachePath : Project 'r ptr -> Arena 's ptr -> char const ptr -> String8 's
-Code_Text : Project 'r ptr -> String8 'a -> String8 'r
-Code_Paint : Project 'r ptr -> String8 'a -> u32 ptr -> Paint ptr 'r option
-Code_Hunks : Project 'r ptr -> Arena 's ptr -> String8 'a -> u32 ptr -> ProjHunk 's ptr 's option
-Code_FileAsMapped : Project 'r ptr -> String8 'a -> String8 'b -> b32
+Code_Root : Project 'r ptr -> OnDisk 'r
+Code_CachePath : Project 'r ptr -> Arena 's ptr -> char const ptr -> OnDisk 's
+Code_Text : Project 'r ptr -> InProject 'a -> String8 'r
+Code_Paint : Project 'r ptr -> InProject 'a -> u32 ptr -> Paint ptr 'r option
+Code_Hunks : Project 'r ptr -> Arena 's ptr -> InProject 'a -> u32 ptr -> ProjHunk 's ptr 's option
+Code_FileAsMapped : Project 'r ptr -> InProject 'a -> String8 'b -> b32
 Code_Imports : Project 'r ptr -> Arena 's ptr -> u32 ptr -> ProjImport 's ptr 's
 Code_Missing : Project 'r ptr -> Arena 's ptr -> String8 's
 Code_KeepRunning : Project 'r ptr -> unit
@@ -41,7 +44,7 @@ Code_LastMs : Project 'r ptr -> u64
 Code_LastParsed : Project 'r ptr -> u32
 Code_FrontendCount : Project 'r ptr -> u32
 
-Git_Ask : Arena 'r ptr -> String8 'a -> String8 'b const ptr -> u32 -> String8 'c -> i32 ptr -> String8 'r
+Git_Ask : Arena 'r ptr -> OnDisk 'a -> String8 'b const ptr -> u32 -> String8 'c -> i32 ptr -> String8 'r
 Scan_TextMetrics : String8 'a -> u32 ptr -> u32 ptr -> unit
 Scan_TextWraps : String8 'a -> u32 -> u32
 

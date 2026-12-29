@@ -52,7 +52,7 @@ blank_line : Assembly 'r 't ptr -> u32 -> b32
 text_gaps : Assembly 'r 't ptr -> PlaceAt -> u32 -> unit
 assemble : Project 'r ptr -> PFile 'r ptr 'r -> FDefs 'r 'd -> FAliases 'r 'd -> unit
 
-file_find : Project 'r ptr -> String8 'a -> FileAt
+file_find : Project 'r ptr -> InProject 'a -> FileAt
 type Capture ('r : region) where 'r != scratch
 Capture.to : Out 'r ptr 'r option
 Capture.cmd : String8 'r

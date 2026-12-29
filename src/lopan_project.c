@@ -30,6 +30,12 @@
 #define PROJ_MAX_COMMIT_FILES 40 /* a commit touching more says little about any pair */
 #define NONE                  0xffffffffu
 
+/* what a number is the number of; NONE: of nothing */
+typedef u32 FileAt;  /* a file, in Project.files */
+typedef u32 PlaceAt; /* a place in a file, in its PFile.nodes */
+typedef u32 FrontAt; /* a frontend, in Project.cmds */
+typedef u32 Atom;    /* a name kept once (atom()) */
+
 typedef struct {
     String8 kind, name;
     u32 line0, line1, name_line, name_col;
@@ -51,77 +57,80 @@ typedef struct {
     u32 name_line;          /* where its name is written; 0 not known */
     u32 sig;                /* a function's head: its doc comment and its signature, in lines (0: none, or all of it) */
     u32 sig_line, sig_byte; /* the head's line the body opens on, and how much of it is the prototype (0: all) */
-    u32 parent;             /* in the file's nodes; NONE = the file */
+    PlaceAt parent;         /* NONE: the file */
     b32 anon, private, seq, gap, member, entry;
 } PNode;
 
 typedef struct {
     String8 name;
-    u32 node;
+    PlaceAt node;
     b32 private, member;
 } PName;
 /* a mention: its name and what it is written after (qual) are atoms, as is its type */
 typedef struct {
-    u32 name, qual, line, col, node;
-    u32 type : 31, member : 1;
+    Atom name, qual;
+    u32 line, col;
+    PlaceAt node;
+    Atom type : 31;
+    u32 member : 1;
 } PRef;
 typedef struct {
     String8 name;
-    u32 line, col, node;
+    u32 line, col;
+    PlaceAt node;
 } PSite; /* where a definition's own name is written */
 
 typedef struct {
     String8 path, hash, text, head;
     u64 size, mtime;
     u32 lines, cols, wraps, wraps_full;
-    u32 front;     /* NONE: no plugin for it */
+    FrontAt front; /* NONE: no plugin for it */
     String8 space; /* the language its names belong to */
     u32 reach;     /* where its names can come from: Reach_* */
     b32 dirty;
 
     /* what the plugin said */
-    FDef *defs;
-    u32 def_count;
-    FAlias *aliases;
-    u32 alias_count;
-    PRef *refs;
     u32 ref_count;
-    FImp *imps;
+    PRef *refs COUNTED(ref_count);
     u32 imp_count;
+    FImp *imps COUNTED(imp_count);
     String8 mods[4];
     u32 mod_count; /* the modules it says it is (package app.util; defmodule App.U), as paths */
 
     /* made from it */
-    PNode *nodes;
     u32 node_count;
-    PName *names;
+    PNode *nodes COUNTED(node_count);
     u32 name_count;
-    PSite *sites;
+    PName *names COUNTED(name_count);
     u32 site_count;
+    PSite *sites COUNTED(site_count);
     u32 paint_count;
     Paint *paints COUNTED(paint_count); /* how to colour its text, by line and column */
-    String8 paint_raw;                  /* the same, as the frontend wrote it, while its answer is read */
-    String8 paint_packed;               /* and kept packed after (paints_pack): unpacked when first asked for */
+    String8 paint_packed;               /* the same, packed (paints_pack): unpacked when first asked for */
 } PFile;
 
 typedef struct {
     String8 ext, space;
-    u32 cmd;
+    FrontAt cmd;
     u32 reach;
 } FrontExt;
+Slice(FrontExts, FrontExt);
+GrowingArray(FrontExtArray, FrontExts, FrontExt);
 enum {
     Reach_Imports,
     Reach_Directory,
     Reach_Project
 };
 typedef struct {
-    String8 *argv;
     u32 argc;
+    String8 *argv COUNTED(argc);
     String8 line;
     b32 serves, missing, warned;
     OS_Proc proc; /* running, if it stays (--serve) and a file of its language changed of late */
     u64 asked_ms; /* when it was last asked: one not asked for a while is ended (Code_EndIdle) */
 } FrontCmd;
+Slice(FrontCmds, FrontCmd);
+GrowingArray(FrontCmdArray, FrontCmds, FrontCmd);
 typedef struct {
     String8 a, b;
     u32 count;
@@ -139,6 +148,8 @@ typedef struct Kept {
     String8 key, raw;
     b32 used;
 } Kept;
+Slice(Kepts, Kept);
+GrowingArray(KeptArray, Kepts, Kept);
 
 internal String8 paints_pack(Arena *arena, String8 raw);
 
@@ -150,8 +161,8 @@ struct Project {
     b32 iface_grain; /* grain "interface": definitions as usual, a function shown as its head alone */
     u32 file_count;
     PFile *files COUNTED(file_count);
-    FrontExt *exts;
     u32 ext_count;
+    FrontExt *exts COUNTED(ext_count);
     u32 cmd_count;
     FrontCmd *cmds COUNTED(cmd_count);
     CoPairArray pairs;
@@ -172,14 +183,12 @@ struct Project {
      * the project's data): by the hash of a file's text and the frontend
      * that read it. Loaded for the first refresh, then let go. */
     Arena *kept_arena;
-    struct Kept *kept;
     u32 kept_count;
+    Kept *kept COUNTED(kept_count);
     b32 keeps;
     b32 kept_first;     /* the first refresh is still to come */
     String8 kept_stamp; /* the frontends as installed: another stamp, and nothing kept counts */
-    Out *capture;       /* while an answer is read: what it says per file goes here too */
-    String8 capture_cmd;
-    u64 last_ms; /* what the last refresh cost */
+    u64 last_ms;        /* what the last refresh cost */
     u32 last_parsed;
 
     /* Names, each kept once (atom()): what the frontends say names the same
@@ -381,11 +390,13 @@ internal String8 field(Arena *arena, String8 s) {
 
 /* ---- names, each kept once (base_intern.h) ---- */
 
-internal u32 atom(Project *p, String8 s) {
+internal Atom atom(Project *p, String8 s) {
+#define CBELT_UNSAFE "the table's numbers are called so here"
     return Intern_Id(&p->names, s);
 }
-internal String8 atom_str(Project *p, u32 a) {
+internal String8 atom_str(Project *p, Atom a) {
     return Intern_Str(&p->names, a);
+#undef CBELT_UNSAFE
 }
 
 /* the name, kept once: a string that lives as long as the project */
@@ -714,7 +725,7 @@ internal String8 paints_pack(Arena *arena, String8 raw) {
 }
 
 Paint *Code_Paint(Project *p, String8 path, u32 *count) {
-    u32 at = file_find(p, path);
+    FileAt at = file_find(p, path);
     if (at == NONE) {
         *count = 0;
         return 0;
@@ -746,7 +757,7 @@ Paint *Code_Paint(Project *p, String8 path, u32 *count) {
  * from then on: most files are never shown, and a big project's text is
  * gigabytes. What is kept stays where it is while the project is open. */
 String8 Code_Text(Project *p, String8 path) {
-    u32 at = file_find(p, path);
+    FileAt at = file_find(p, path);
     if (at == NONE)
         return (String8){ 0 };
     PFile *f = &p->files[at];
@@ -763,7 +774,7 @@ String8 Code_Text(Project *p, String8 path) {
 /* Is the file still what the map was made of? `now` is its bytes as read
  * this moment. True for a file the project doesn't know (a new one). */
 b32 Code_FileAsMapped(Project *p, String8 path, String8 now) {
-    u32 at = file_find(p, path);
+    FileAt at = file_find(p, path);
     if (at == NONE)
         return b_true;
     ArenaTemp scratch = ScratchGet(0, 0);

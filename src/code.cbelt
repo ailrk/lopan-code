@@ -24,7 +24,7 @@ Code_Open : String8 'a -> String8 'b -> u32 -> own Project 's ptr 's option
 Code_Close : own Project 'r ptr option -> unit
 Code_Changed : Project 'r ptr -> b32
 Code_Touch : Project 'r ptr -> unit
-Code_Refresh : clears Project 'r ptr -> b32
+Code_Refresh : clears Project 'r ptr 'r -> b32
 Code_Index : Project 'r ptr -> Index 'x ptr -> unit
 Code_Root : Project 'r ptr -> String8 'r
 Code_CachePath : Project 'r ptr -> Arena 's ptr -> char const ptr -> String8 's

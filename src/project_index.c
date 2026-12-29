@@ -1268,12 +1268,11 @@ internal f64 peak_mb(Arena *a) {
 
 /* LOPAN_MEM=1: where the memory went, for chasing big projects */
 internal void report_memory(Project *p, Index *ix, Arena *matching) {
-    u64 text = 0, refs = 0, defs = 0, nodes = 0, names = 0, paint_raw = 0, sites = 0, paints = 0;
+    u64 text = 0, refs = 0, nodes = 0, names = 0, paint_raw = 0, sites = 0, paints = 0;
     for (u32 i = 0; i < p->file_count; i++) {
         PFile *f = &p->files[i];
         text += f->size;
         refs += f->ref_count;
-        defs += f->def_count;
         nodes += f->node_count;
         names += f->name_count;
         paint_raw += f->paint_packed.size;
@@ -1281,17 +1280,17 @@ internal void report_memory(Project *p, Index *ix, Arena *matching) {
         paints += f->paint_count;
     }
     f64 mb = 1048576.0;
-    fprintf(stderr, "mem: %u files, text %.0f MB; %llu defs, %llu nodes, %llu names, %llu mentions\n", p->file_count,
-            text / mb, (unsigned long long)defs, (unsigned long long)nodes, (unsigned long long)names,
+    fprintf(stderr, "mem: %u files, text %.0f MB; %llu nodes, %llu names, %llu mentions\n", p->file_count,
+            text / mb, (unsigned long long)nodes, (unsigned long long)names,
             (unsigned long long)refs);
     fprintf(stderr,
             "mem: project %.0f MB, files %.0f MB, kept %.0f MB, matching %.0f MB, names kept once %.0f MB (%u)\n",
             peak_mb(p->arena), peak_mb(p->file_arena), peak_mb(p->kept_arena), peak_mb(matching),
             Intern_Bytes(&p->names) / mb, p->names.count);
     fprintf(stderr,
-            "mem: in it: mentions %.0f MB (%u B each), defs %.0f MB, nodes %.0f MB, names %.0f MB, sites %.0f MB, "
+            "mem: in it: mentions %.0f MB (%u B each), nodes %.0f MB, names %.0f MB, sites %.0f MB, "
             "colours kept packed %.0f MB, colours read %.0f MB\n",
-            refs * sizeof(PRef) / mb, (unsigned)sizeof(PRef), defs * sizeof(FDef) / mb, nodes * sizeof(PNode) / mb,
+            refs * sizeof(PRef) / mb, (unsigned)sizeof(PRef), nodes * sizeof(PNode) / mb,
             names * sizeof(PName) / mb, sites * sizeof(PSite) / mb, paint_raw / mb, paints * sizeof(Paint) / mb);
     fprintf(stderr, "mem: index strings kept once %.0f MB (%u)\n", Intern_Bytes(&ix->strings) / mb, ix->strings.count);
     fprintf(stderr, "mem: index strings %.0f MB, nodes %.0f MB, edges %.0f MB (%u), attrs %.0f MB, refs %.0f MB (%u)\n",

@@ -1,9 +1,8 @@
 // cbelt's types for lopan_index.h
 
 // what a number is the number of: a node of the index, a mention, an edge, a string in the table of strings (which is
-// what a node's id is until the ends of an edge are found), or a line of a file, from 1. A project's own: a file of it, a
-// place in a file (0 to n in each), a frontend, and a name kept once
-kind thing = node | string | edge | ref | slot | line | file | place | front | atom
+// what a node's id is until the ends of an edge are found), or a line of a file, from 1
+kind thing = node | string | edge | ref | slot | line
 newtype Ix ('t : thing) = u32
 
 

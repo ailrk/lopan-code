@@ -1,7 +1,100 @@
-// project_frontends.c
-load_frontends : Project 'r ptr -> unit
-kept_load : Project 'r ptr -> unit
-file_find : Project 'r ptr -> String8 'a -> Ix file
-front_for : Project 'r ptr -> String8 'a -> String8 'r ptr -> u32 ptr -> Ix front
-run_frontends : Project 'r ptr -> u32
+// cbelt's types for project_frontends.c, a part of lopan_project.c
 
+front_serve : Project 'r ptr -> FrontCmd 'r ptr -> unit
+load_frontends : Project 'r ptr -> unit
+front_for : Project 'r ptr -> String8 'a -> String8 'r ptr -> u32 ptr -> FrontAt
+cmp_fdef : FDef 'a const ptr -> FDef 'b const ptr -> 'c ptr option -> int
+cmp_paint : Paint const ptr -> Paint const ptr -> 'c ptr option -> int
+cmp_pref : PRef const ptr -> PRef const ptr -> 'c ptr option -> int
+
+type LineStarts ('r : region)
+LineStarts.v : u32 ptr 'r
+line_starts : Arena 'r ptr -> String8 'a -> u32 -> LineStarts 'r
+blank_lines : String8 'a -> LineStarts 'b -> u32 -> u32 -> b32
+lead_of : String8 'a -> usize
+head_lines : PNode 'n ptr -> String8 'a -> LineStarts 'b -> u32 ptr -> u32 ptr -> u32
+callable_kind : String8 'a -> b32
+node_finish : Arena 'r ptr -> PNode 'r ptr -> String8 'a -> LineStarts 'b -> unit
+
+type PNodes ('s : region) ('r : region)
+type FDefs ('s : region) ('r : region)
+type FAliases ('s : region) ('r : region)
+type PNames ('s : region) ('r : region)
+type PSites ('s : region) ('r : region)
+type Places ('r : region)
+Places.v : PlaceAt ptr 'r
+type Counts ('r : region)
+type SiblingNames ('r : region) ('t : region)
+SiblingNames.nodes : PNodes 'r 'r
+SiblingNames.own : Strs 'r 'r
+cmp_sibling_name : PlaceAt const ptr -> PlaceAt const ptr -> SiblingNames 'r 't ptr -> int
+
+// 'r: what the file keeps. 't: what is let go of when its places are made
+Assembly.node_count : PlaceAt
+type Assembly ('r : region) ('t : region)
+Assembly.f : PFile 'r ptr 'r
+Assembly.defs : FDefs 'r 't
+Assembly.aliases : FAliases 'r 't
+Assembly.arena : Arena 'r ptr 'r
+Assembly.text : String8 't
+Assembly.line_at : LineStarts 't
+Assembly.nodes : PNodes 'r 'r
+Assembly.last_child : Places 't
+Assembly.names : PNames 'r 'r
+Assembly.sites : PSites 'r 'r
+Assembly.owner : Places 't
+name_add : Assembly 'r 't ptr -> String8 'r -> PlaceAt -> b32 -> b32 -> unit
+site_add : Assembly 'r 't ptr -> FDef 'r ptr -> PlaceAt -> unit
+place_defs : Assembly 'r 't ptr -> unit
+alias_names : Assembly 'r 't ptr -> unit
+make_ids : Assembly 'r 't ptr -> u32 -> unit
+blank_line : Assembly 'r 't ptr -> u32 -> b32
+text_gaps : Assembly 'r 't ptr -> PlaceAt -> u32 -> unit
+assemble : Project 'r ptr -> PFile 'r ptr 'r -> FDefs 'r 'd -> FAliases 'r 'd -> unit
+
+file_find : Project 'r ptr -> String8 'a -> FileAt
+type Capture ('r : region) where 'r != scratch
+Capture.to : Out 'r ptr 'r option
+Capture.cmd : String8 'r
+capture_file : Capture 'c const ptr -> PFile 'r const ptr -> String8 'a -> unit
+type PRefs ('r : region)
+type FImps ('s : region) ('r : region)
+
+type AnswerFile ('r : region) ('t : region) ('c : region) where 'r != scratch, 'c != scratch
+AnswerFile.p : Project 'r ptr 'r
+AnswerFile.tmp : Arena 't ptr 't
+AnswerFile.capture : Capture 'c const ptr 'c
+AnswerFile.f : PFile 'r ptr 'r option
+AnswerFile.defs : FDefs 'r 't
+AnswerFile.aliases : FAliases 'r 't
+AnswerFile.refs : PRefs 'r
+AnswerFile.imps : FImps 'r 'r
+type Fields ('r : region)
+Fields.v : String8 'r ptr 'r
+answer_make_room : AnswerFile 'r 't 'c ptr -> String8 'a -> unit
+answer_done : AnswerFile 'r 't 'c ptr -> String8 'a -> usize -> unit
+answer_file : AnswerFile 'r 't 'c ptr -> String8 'a -> String8 'b -> usize -> usize -> unit
+answer_def : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
+answer_alias : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
+answer_ref : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
+answer_import : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
+answer_fields : String8 'a -> Fields 'a
+// nothing points into the answer afterwards
+parse_answer : Project 'r ptr 'r -> String8 'a -> String8 'b -> b32 -> Capture 'c const ptr 'c -> unit
+
+cmp_kept : Kept 'a const ptr -> Kept 'b const ptr -> 'c ptr option -> int
+kept_stamp : Project 'r ptr -> Arena 's ptr -> String8 's
+kept_load : Project 'r ptr -> unit
+kept_find : Project 'r ptr -> String8 'a -> String8 'b -> Kept 'r ptr 'r option
+// what was kept is let go of, after the first refresh
+kept_store : clears Project 'r ptr -> Out 'o ptr -> unit
+
+type FileAts ('r : region)
+FileAts.v : FileAt ptr 'r
+cmp_file_size : FileAt const ptr -> FileAt const ptr -> Project 'r ptr -> int
+front_files : Project 'r ptr -> FrontAt -> Arena 's ptr -> FileAts 's
+front_from_kept : Project 'r ptr 'r -> FrontCmd 'r ptr -> String8 'a -> FileAts 's -> FileAts 's
+front_ask_server : Project 'r ptr 'r -> FrontCmd 'r ptr -> FileAts 'a -> Arena 's ptr -> Capture 'c const ptr 'c -> b32
+front_run_all : Project 'r ptr 'r -> FrontAt -> FileAts 'a -> Capture 'c const ptr 'c -> unit
+front_read : Project 'r ptr 'r -> FrontAt -> Out 'o ptr -> u32
+run_frontends : clears Project 'r ptr 'r -> u32

@@ -1,5 +1,11 @@
 // cbelt's types for lopan_project.c; what is in the files it includes has its own beside each
 
+// what a number is the number of, in the C and here
+newtype FileAt = u32
+newtype PlaceAt = u32
+newtype FrontAt = u32
+newtype Atom = u32
+
 // what a plugin said
 type FDef ('r : region)
 FDef.kind : String8 'r
@@ -16,41 +22,42 @@ PNode.id : String8 'r
 PNode.kind : String8 'r
 PNode.name : String8 'r
 PNode.hash : String8 'r
-PNode.parent : Ix place
+PNode.parent : PlaceAt
 type PName ('r : region)
 PName.name : String8 'r
-PName.node : Ix place
-PRef.name : Ix atom
-PRef.qual : Ix atom
-PRef.type : Ix atom
-PRef.node : Ix place
+PName.node : PlaceAt
+PRef.name : Atom
+PRef.qual : Atom
+PRef.type : Atom
+PRef.node : PlaceAt
 type PSite ('r : region)
 PSite.name : String8 'r
-PSite.node : Ix place
+PSite.node : PlaceAt
 
 type PFile ('r : region)
 PFile.path : String8 'r
 PFile.hash : String8 'r
 PFile.text : String8 'r
 PFile.head : String8 'r
-PFile.front : Ix front
+PFile.front : FrontAt
 PFile.space : String8 'r
-PFile.defs : FDef 'r ptr 'r option
-PFile.aliases : FAlias 'r ptr 'r option
 PFile.refs : PRef ptr 'r option
 PFile.imps : FImp 'r ptr 'r option
 PFile.mods : String8 'r ptr 'r
-PFile.nodes : PNode 'r ptr 'r option by Ix place
+PFile.nodes : PNode 'r ptr 'r option by PlaceAt
 PFile.names : PName 'r ptr 'r option
 PFile.sites : PSite 'r ptr 'r option
-PFile.paints : Paint ptr 'r option
-PFile.paint_raw : String8 'r
+PFile.paints : Paint ptr 'r
 PFile.paint_packed : String8 'r
 
 type FrontExt ('r : region)
 FrontExt.ext : String8 'r
 FrontExt.space : String8 'r
-FrontExt.cmd : Ix front
+FrontExt.cmd : FrontAt
+type FrontExts ('s : region) ('r : region)
+type FrontExtArray ('s : region) ('r : region)
+type FrontCmds ('s : region) ('r : region)
+type FrontCmdArray ('s : region) ('r : region)
 type FrontCmd ('r : region)
 FrontCmd.argv : String8 'r ptr 'r
 FrontCmd.line : String8 'r
@@ -61,6 +68,8 @@ CoPair.b : String8 'r
 type Hunk ('r : region)
 Hunk.path : String8 'r
 Hunk.old : String8 'r
+type Kepts ('s : region) ('r : region)
+type KeptArray ('s : region) ('r : region)
 type Kept ('r : region)
 Kept.key : String8 'r
 Kept.raw : String8 'r
@@ -71,9 +80,9 @@ Project.root : String8 'r
 Project.name : String8 'r
 Project.home : String8 'r
 Project.grain : String8 'r
-Project.files : PFile 'r ptr 'r by Ix file
+Project.files : PFile 'r ptr 'r by FileAt
 Project.exts : FrontExt 'r ptr 'r
-Project.cmds : FrontCmd 'r ptr 'r by Ix front
+Project.cmds : FrontCmd 'r ptr 'r by FrontAt
 Project.pairs : CoPairArray 'r 'r
 Project.repos : String8 'r ptr 'r
 Project.hunks : Hunk 'r ptr 'r
@@ -82,9 +91,7 @@ Project.watch : own OS_Watch 'r ptr 'r option
 Project.kept_arena : own Arena 'r ptr 'r option
 Project.kept : Kept 'r ptr 'r option
 Project.kept_stamp : String8 'r
-Project.capture : Out 'r ptr 'r option
-Project.capture_cmd : String8 'r
-Project.names : own Intern atom 'r
+Project.names : own Intern string 'r
 Project.text_arena : own Arena 'r ptr 'r option
 
 type Strs ('s : region) ('r : region)
@@ -104,7 +111,6 @@ type PFileArray ('s : region) ('r : region)
 time_note : char const ptr -> unit
 cmp_str : String8 'a const ptr -> String8 'b const ptr -> 'c ptr option -> i32
 cmp_u64 : u64 const ptr -> u64 const ptr -> 'c ptr option -> i32
-cmp_paint : Paint const ptr -> Paint const ptr -> 'c ptr option -> i32
 
 // a list's strings are in the arena the list is in
 list_push : Arena 'r ptr -> StrList 'r 'r ptr -> String8 'r -> unit
@@ -112,8 +118,8 @@ ignored_names : Arena 'r ptr -> String8 'a -> StrList 'r 'r
 walk : Arena 'r ptr -> StrList 'r 'r ptr -> StrList 'r 'r ptr -> String8 'a -> String8 'r -> StrList 'r 'r ptr -> u32 -> unit
 head_of : Arena 'r ptr -> String8 'a -> String8 'r
 field : Arena 'r ptr -> String8 'r -> String8 'r
-atom : Project 'r ptr -> String8 'a -> Ix atom
-atom_str : Project 'r ptr -> Ix atom -> String8 'r
+atom : Project 'r ptr -> String8 'a -> Atom
+atom_str : Project 'r ptr -> Atom -> String8 'r
 interned : Project 'r ptr -> String8 'a -> String8 'r
 ext_of : String8 'a -> String8 'a
 no_ext : String8 'a -> String8 'a

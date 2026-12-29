@@ -4,6 +4,7 @@
  * Part of lopan_project.c: included there, in this place, and not
  * compiled by itself (it uses what comes before it in that file).
  */
+#include "../third_party/lopan/third_party/cbelt/cbelt.h"
 
 /* ---- the frontends table ---- */
 
@@ -19,9 +20,8 @@ internal void front_serve(Project *p, FrontCmd *fc) {
 internal void load_frontends(Project *p) {
     Arena *arena = p->arena;
     String8 text = OS_FileRead(arena, Str8PathJoin(arena, p->home, Str8Lit("frontends")));
-    u32 cap = 256;
-    p->exts = PushArray(arena, FrontExt, cap);
-    p->cmds = PushArray(arena, FrontCmd, cap);
+    FrontExtArray exts = { 0 };
+    FrontCmdArray cmds = { 0 };
     String8 exe_dir = Str8PathDir(OS_ExePath(arena));
     while (text.size) {
         String8 line = Str8Trim(Str8Eat(&text, '\n'));
@@ -61,7 +61,7 @@ internal void load_frontends(Project *p) {
                 break;
             cmd = Str8Trim(Str8Skip(cmd, k));
         }
-        if (!cmd.size || p->ext_count == cap)
+        if (!cmd.size)
             continue;
         if (!space.size) {
             usize k = cmd.size;
@@ -69,44 +69,43 @@ internal void load_frontends(Project *p) {
                 k--;
             space = Str8Skip(cmd, k);
         }
-        u32 c = 0;
-        while (c < p->cmd_count && !Str8Match(p->cmds[c].line, cmd))
+        FrontAt c = 0;
+        while (c < cmds.count && !Str8Match(cmds.v[c].line, cmd))
             c++;
-        if (c == p->cmd_count) {
-            FrontCmd *fc = &p->cmds[p->cmd_count++];
-            fc->line = cmd;
-            fc->serves = serves;
-            fc->argv = PushArray(arena, String8, 34);
+        if (c == cmds.count) {
+            FrontCmd fc = { .line = cmd, .serves = serves };
+            StrList argv = { 0 };
             String8 rest = cmd;
-            while (rest.size && fc->argc < 30) {
+            while (rest.size && argv.count < 30) {
                 usize k = 0;
                 while (k < rest.size && rest.str[k] != ' ' && rest.str[k] != '\t')
                     k++;
-                fc->argv[fc->argc++] = Str8Prefix(rest, k);
+                StrListPush(arena, &argv, Str8Prefix(rest, k));
                 rest = Str8Trim(Str8Skip(rest, k));
             }
             /* a plugin shipped next to lopan is found without PATH */
-            if (Str8FindByte(fc->argv[0], '/') == STR8_NOT_FOUND) {
-                String8 near = Str8PathJoin(arena, exe_dir, Str8Cat2(arena, fc->argv[0], Str8Lit(OS_EXE)));
+            if (Str8FindByte(argv.v[0], '/') == STR8_NOT_FOUND) {
+                String8 near = Str8PathJoin(arena, exe_dir, Str8Cat2(arena, argv.v[0], Str8Lit(OS_EXE)));
                 if (OS_StatPath(near).kind == OS_Kind_File)
-                    fc->argv[0] = near;
+                    argv.v[0] = near;
             }
             /* files only: the frontends still read definitions, for what names mean */
             if (p->grain.size && !Str8Match(p->grain, Str8Lit("def")) && !p->file_grain && !p->iface_grain) {
-                fc->argv[fc->argc++] = Str8Lit("--grain");
-                fc->argv[fc->argc++] = p->grain;
+                StrListPush(arena, &argv, Str8Lit("--grain"));
+                StrListPush(arena, &argv, p->grain);
             }
+            SetCounted(fc.argv, fc.argc, argv);
+            FrontCmdArrayPush(arena, &cmds, fc);
         }
-        p->exts[p->ext_count].ext = ext;
-        p->exts[p->ext_count].space = space;
-        p->exts[p->ext_count].reach = reach;
-        p->exts[p->ext_count++].cmd = c;
+        FrontExtArrayPush(arena, &exts, (FrontExt){ .ext = ext, .space = space, .reach = reach, .cmd = c });
     }
+    SetCounted(p->exts, p->ext_count, exts);
+    SetCounted(p->cmds, p->cmd_count, cmds);
 }
 
-internal u32 front_for(Project *p, String8 path, String8 *space, u32 *reach) {
+internal FrontAt front_for(Project *p, String8 path, String8 *space, u32 *reach) {
     String8 ext = ext_of(path);
-    *space = Str8(0, 0);
+    *space = (String8){ 0 };
     *reach = Reach_Imports;
     if (!ext.size)
         return NONE;
@@ -149,10 +148,13 @@ internal int cmp_pref(void const *a, void const *b, void *ctx) {
     return (x->col > y->col) - (x->col < y->col);
 }
 
-internal b32 blank_lines(String8 text, u32 *line_at, u32 l0, u32 l1) {
+/* where each line of a text begins: line n at v[n - 1]; and past the last, where the text ends */
+Slice(LineStarts, u32);
+
+internal b32 blank_lines(String8 text, LineStarts line_at, u32 l0, u32 l1) {
     if (l0 > l1)
         return b_true;
-    for (usize i = line_at[l0 - 1]; i < line_at[l1]; i++) {
+    for (usize i = line_at.v[l0 - 1]; i < line_at.v[l1]; i++) {
         u8 c = text.str[i];
         if (c != ' ' && c != '\t' && c != '\n' && c != '\r')
             return b_false;
@@ -179,22 +181,22 @@ internal usize lead_of(String8 s) {
     return i;
 }
 
-internal u32 head_lines(PNode *n, String8 text, u32 *line_at, u32 *cut_line, u32 *cut_byte) {
+internal u32 head_lines(PNode *n, String8 text, LineStarts line_at, u32 *cut_line, u32 *cut_byte) {
     *cut_line = 0;
     *cut_byte = 0;
     if (!n->name_line || n->name_line < n->line0 || n->name_line > n->line1)
         return 0;
     u32 end = 0;
-    String8 first = Str8Substr(text, line_at[n->name_line - 1], line_at[n->name_line]);
+    String8 first = Str8Substr(text, line_at.v[n->name_line - 1], line_at.v[n->name_line]);
     usize lead = lead_of(first);
     /* a Lisp form: its own opening bracket is not one left open */
     b32 lisp = lead < first.size && first.str[lead] == '(';
     i32 depth = lisp ? -1 : 0;
     b32 typed = b_false; /* a line before was a type given apart (`f :: T`, `f : T`) */
     for (u32 l = n->name_line; l <= n->line1 && l < n->name_line + 8 && !end; l++) {
-        String8 s = Str8Substr(text, line_at[l - 1], line_at[l]);
+        String8 s = Str8Substr(text, line_at.v[l - 1], line_at.v[l]);
         while (s.size && (s.str[s.size - 1] == '\n' || s.str[s.size - 1] == '\r'))
-            s.size--;
+            s = Str8Chop(s, 1);
         usize last = s.size;
         while (last && (s.str[last - 1] == ' ' || s.str[last - 1] == '\t'))
             last--;
@@ -260,7 +262,7 @@ internal u32 head_lines(PNode *n, String8 text, u32 *line_at, u32 *cut_line, u32
         /* no opener: brackets closed, and the next line further in, not going on from this one */
         if (depth <= 0 && !typed && l < n->line1 && last) {
             u8 tail = s.str[last - 1];
-            String8 next = Str8Substr(text, line_at[l], line_at[l + 1]);
+            String8 next = Str8Substr(text, line_at.v[l], line_at.v[l + 1]);
             usize nl = lead_of(next);
             u8 head = nl < next.size ? next.str[nl] : 0;
             b32 goes_on = Str8FindByte(Str8Lit(",\\([|&+-*/<>=:."), tail) != STR8_NOT_FOUND ||
@@ -275,7 +277,7 @@ internal u32 head_lines(PNode *n, String8 text, u32 *line_at, u32 *cut_line, u32
         end = Min(n->line1, n->name_line + 7);
     /* a docstring that opens the body */
     if (end < n->line1) {
-        String8 s = Str8Trim(Str8Substr(text, line_at[end], line_at[end + 1]));
+        String8 s = Str8Trim(Str8Substr(text, line_at.v[end], line_at.v[end + 1]));
         String8 q3 = Str8Lit("\"\"\""), q1 = Str8Lit("'''");
         b32 raw = s.size && s.str[0] == 'r';
         String8 body = raw ? Str8Skip(s, 1) : s;
@@ -285,7 +287,7 @@ internal u32 head_lines(PNode *n, String8 text, u32 *line_at, u32 *cut_line, u32
             b32 closed = Str8FindSubstr(Str8Skip(body, 3), q) != STR8_NOT_FOUND;
             while (!closed && l < n->line1 && l < end + 40) {
                 l++;
-                closed = Str8FindSubstr(Str8Substr(text, line_at[l - 1], line_at[l]), q) != STR8_NOT_FOUND;
+                closed = Str8FindSubstr(Str8Substr(text, line_at.v[l - 1], line_at.v[l]), q) != STR8_NOT_FOUND;
             }
             end = l;
         }
@@ -298,8 +300,8 @@ internal u32 head_lines(PNode *n, String8 text, u32 *line_at, u32 *cut_line, u32
 
 internal b32 callable_kind(String8 kind);
 
-internal void node_finish(Arena *arena, PNode *n, String8 text, u32 *line_at) {
-    String8 own = Str8Substr(text, line_at[n->line0 - 1], line_at[n->line1]);
+internal void node_finish(Arena *arena, PNode *n, String8 text, LineStarts line_at) {
+    String8 own = Str8Substr(text, line_at.v[n->line0 - 1], line_at.v[n->line1]);
     u32 lines;
     n->hash = HashToHex(arena, HashBytes(own));
     Scan_TextMetrics(own, &lines, &n->cols);
@@ -309,18 +311,20 @@ internal void node_finish(Arena *arena, PNode *n, String8 text, u32 *line_at) {
 }
 
 /* nodes by parent, then by the name their id is made of (own) */
+Slice(PNodes, PNode);
 typedef struct {
-    PNode *nodes;
-    String8 *own;
+    PNodes nodes;
+    Strs own;
 } SiblingNames;
 
 internal int cmp_sibling_name(void const *a, void const *b, void *ctx) {
-    SiblingNames *sn = (SiblingNames *)ctx;
-    u32 x = *(u32 const *)a, y = *(u32 const *)b;
-    u32 px = sn->nodes[x].parent, py = sn->nodes[y].parent;
+    SiblingNames *sn = ctx;
+    PlaceAt const *pa = a, *pb = b;
+    PlaceAt x = *pa, y = *pb;
+    PlaceAt px = sn->nodes.v[x].parent, py = sn->nodes.v[y].parent;
     if (px != py)
         return px < py ? -1 : 1;
-    int c = Str8Cmp(sn->own[x], sn->own[y]);
+    int c = Str8Cmp(sn->own.v[x], sn->own.v[y]);
     if (c)
         return c;
     return (x > y) - (x < y); /* in source order */
@@ -330,29 +334,39 @@ internal int cmp_sibling_name(void const *a, void const *b, void *ctx) {
 internal b32 callable_kind(String8 kind) {
     char const *k[] = { "fn", "method", "macro", "theorem", "instance", "label", "test" };
     for (u32 i = 0; i < ArrayCount(k); i++)
-        if (Str8Match(kind, Str8C(k[i])))
+        if (Str8Match(kind, literal(k[i])))
             return b_true;
     return b_false;
 }
 
 /* a file's places being made from what its frontend said */
+Slice(FDefs, FDef);
+Slice(FAliases, FAlias);
+Slice(PRefs, PRef);
+Slice(FImps, FImp);
+Slice(PNames, PName);
+Slice(PSites, PSite);
+Slice(Places, PlaceAt);
+Slice(Counts, u32);
 typedef struct {
     PFile *f;
+    FDefs defs; /* what its frontend said */
+    FAliases aliases;
     Arena *arena; /* what the file keeps */
     String8 text;
-    u32 *line_at; /* the byte where line k + 1 starts */
-    PNode *nodes;
-    u32 node_count, cap;
-    u32 *last_child; /* of each node, by node + 1; [0] is the file's */
-    PName *names;    /* the names others can mean the nodes by */
+    LineStarts line_at;
+    PNodes nodes; /* room for as many as there can be, as in names and sites */
+    u32 node_count;
+    Places last_child; /* of each node, by node + 1; [0] is the file's */
+    PNames names;      /* the names others can mean the nodes by */
     u32 name_count;
-    PSite *sites; /* where each definition's own name is written */
+    PSites sites; /* where each definition's own name is written */
     u32 site_count;
-    u32 *owner; /* the innermost node on each line */
+    Places owner; /* the innermost node on each line */
 } Assembly;
 
-internal void name_add(Assembly *a, String8 name, u32 node, b32 member, b32 private) {
-    PName *n = &a->names[a->name_count++];
+internal void name_add(Assembly *a, String8 name, PlaceAt node, b32 member, b32 private) {
+    PName *n = &a->names.v[a->name_count++];
     n->name = name;
     n->node = node;
     n->member = member;
@@ -360,11 +374,11 @@ internal void name_add(Assembly *a, String8 name, u32 node, b32 member, b32 priv
 }
 
 /* where a definition's name is written, if the frontend said */
-internal void site_add(Assembly *a, FDef *d, u32 node) {
+internal void site_add(Assembly *a, FDef *d, PlaceAt node) {
     if (!d->name_line) {
         return;
     }
-    PSite *s = &a->sites[a->site_count++];
+    PSite *s = &a->sites.v[a->site_count++];
     s->name = d->name;
     s->line = d->name_line;
     s->col = d->name_col;
@@ -372,17 +386,17 @@ internal void site_add(Assembly *a, FDef *d, u32 node) {
 }
 
 /* where each line starts, and past the last, the end of the text */
-internal u32 *line_starts(Arena *arena, String8 text, u32 lines) {
-    u32 *line_at = PushArrayNoZero(arena, u32, lines + 2);
+internal LineStarts line_starts(Arena *arena, String8 text, u32 lines) {
+    LineStarts line_at = LineStartsMakeNoZero(arena, lines + 2);
     u32 l = 0;
-    line_at[l++] = 0;
+    line_at.v[l++] = 0;
     for (usize i = 0; i < text.size && l <= lines; i++) {
         if (text.str[i] == '\n') {
-            line_at[l++] = (u32)i + 1;
+            line_at.v[l++] = (u32)i + 1;
         }
     }
     while (l <= lines + 1) {
-        line_at[l++] = (u32)text.size;
+        line_at.v[l++] = (u32)text.size;
     }
     return line_at;
 }
@@ -394,11 +408,11 @@ internal u32 *line_starts(Arena *arena, String8 text, u32 lines) {
  * nothing between) are one node. */
 internal void place_defs(Assembly *a) {
     PFile *f = a->f;
-    PNode *nodes = a->nodes;
-    u32 *stack = PushArrayNoZero(a->arena, u32, f->def_count + 1),
-        depth = 0; /* the nodes around the next: no deeper than there are definitions */
-    for (u32 i = 0; i < f->def_count; i++) {
-        FDef d = f->defs[i];
+    PNodes nodes = a->nodes;
+    Places stack = PlacesMakeNoZero(a->arena, a->defs.count + 1);
+    u32 depth = 0; /* the nodes around the next: no deeper than there are definitions */
+    for (u32 i = 0; i < a->defs.count; i++) {
+        FDef d = a->defs.v[i];
         if (d.line0 < 1) {
             d.line0 = 1;
         }
@@ -410,48 +424,48 @@ internal void place_defs(Assembly *a) {
         }
 
         /* the node around it, and its last child so far */
-        while (depth && nodes[stack[depth - 1]].line1 < d.line0) {
+        while (depth && nodes.v[stack.v[depth - 1]].line1 < d.line0) {
             depth--;
         }
-        u32 up = depth ? stack[depth - 1] : NONE;
-        if (up != NONE && d.line1 > nodes[up].line1) {
-            d.line1 = nodes[up].line1;
+        PlaceAt up = depth ? stack.v[depth - 1] : NONE;
+        if (up != NONE && d.line1 > nodes.v[up].line1) {
+            d.line1 = nodes.v[up].line1;
         }
-        u32 *last = &a->last_child[up == NONE ? 0 : up + 1];
-        u32 prev = *last;
+        PlaceAt *last = &a->last_child.v[up == NONE ? 0 : up + 1];
+        PlaceAt prev = *last;
 
         /* only another name of a node there is */
-        u32 merge = NONE;
-        if (up != NONE && d.line0 == nodes[up].line0 && d.line1 == nodes[up].line1) {
+        PlaceAt merge = NONE;
+        if (up != NONE && d.line0 == nodes.v[up].line0 && d.line1 == nodes.v[up].line1) {
             merge = up;
-        } else if (prev != NONE && d.line0 <= nodes[prev].line1) {
+        } else if (prev != NONE && d.line0 <= nodes.v[prev].line1) {
             merge = prev;
         }
         if (merge != NONE) {
             site_add(a, &d, merge);
-            if (!d.anon && d.name.size && !Str8Match(d.name, nodes[merge].name)) {
+            if (!d.anon && d.name.size && !Str8Match(d.name, nodes.v[merge].name)) {
                 name_add(a, d.name, merge, d.member, d.private);
             }
             continue;
         }
 
         /* another clause of the node before */
-        PNode *pn = prev != NONE ? &nodes[prev] : 0;
+        PNode *pn = prev != NONE ? &nodes.v[prev] : 0;
         b32 clause = pn && !d.anon && !pn->anon && Str8Match(pn->name, d.name) && Str8Match(pn->kind, d.kind) &&
                      blank_lines(a->text, a->line_at, pn->line1 + 1, d.line0 - 1);
         if (clause) {
             pn->line1 = d.line1;
             site_add(a, &d, prev);
-            stack[depth++] = prev;
+            stack.v[depth++] = prev;
             continue;
         }
 
         /* a node of its own */
-        if (a->node_count == a->cap) {
+        if (a->node_count == a->nodes.count) {
             continue;
         }
-        u32 at = a->node_count++;
-        PNode *n = &nodes[at];
+        PlaceAt at = a->node_count++;
+        PNode *n = &nodes.v[at];
         n->kind = d.kind;
         n->name = d.name;
         n->line0 = d.line0;
@@ -468,7 +482,7 @@ internal void place_defs(Assembly *a) {
         }
         site_add(a, &d, at);
         *last = at;
-        stack[depth++] = at;
+        stack.v[depth++] = at;
     }
 }
 
@@ -477,13 +491,13 @@ internal void place_defs(Assembly *a) {
  * function's own: no name anyone else could mean (any language). */
 internal void alias_names(Assembly *a) {
     PFile *f = a->f;
-    for (u32 i = 0; i < f->alias_count; i++) {
-        FAlias *al = &f->aliases[i];
-        u32 at = al->line >= 1 && al->line <= f->lines ? a->owner[al->line] : NONE;
-        if (at == NONE || Str8Match(a->nodes[at].name, al->name) || callable_kind(a->nodes[at].kind)) {
+    for (u32 i = 0; i < a->aliases.count; i++) {
+        FAlias *al = &a->aliases.v[i];
+        PlaceAt at = al->line >= 1 && al->line <= f->lines ? a->owner.v[al->line] : NONE;
+        if (at == NONE || Str8Match(a->nodes.v[at].name, al->name) || callable_kind(a->nodes.v[at].kind)) {
             continue;
         }
-        name_add(a, al->name, at, a->nodes[at].member, a->nodes[at].private);
+        name_add(a, al->name, at, a->nodes.v[at].member, a->nodes.v[at].private);
     }
 }
 
@@ -491,37 +505,37 @@ internal void alias_names(Assembly *a) {
  * the same name beside the first is ~2, and so on. */
 internal void make_ids(Assembly *a, u32 def_nodes) {
     Arena *arena = a->arena;
-    PNode *nodes = a->nodes;
-    String8 *own = PushArrayNoZero(arena, String8, def_nodes + 1);
-    u32 *by_name = PushArrayNoZero(arena, u32, def_nodes + 1);
-    u32 *nth = PushArray(arena, u32, def_nodes + 1);
+    PNodes nodes = a->nodes;
+    Strs own = StrsMake(arena, def_nodes);
+    Places by_name = PlacesMakeNoZero(arena, def_nodes);
+    Counts nth = CountsMake(arena, def_nodes);
     for (u32 i = 0; i < def_nodes; i++) {
-        own[i] = nodes[i].name.size ? nodes[i].name : Str8Cat2(arena, Str8Lit("@"), nodes[i].kind);
-        by_name[i] = i;
+        own.v[i] = nodes.v[i].name.size ? nodes.v[i].name : Str8Cat2(arena, Str8Lit("@"), nodes.v[i].kind);
+        by_name.v[i] = i;
     }
 
     /* sorted by parent and name: a run of one name under one parent counts up */
     SiblingNames sn = { nodes, own };
-    Sort(by_name, def_nodes, sizeof(u32), cmp_sibling_name, &sn);
+    Sort(by_name.v, def_nodes, sizeof(u32), cmp_sibling_name, &sn);
     for (u32 k = 0; k < def_nodes; k++) {
-        u32 i = by_name[k];
-        u32 before = k ? by_name[k - 1] : NONE;
-        b32 same = before != NONE && nodes[before].parent == nodes[i].parent && Str8Match(own[before], own[i]);
-        nth[i] = same ? nth[before] + 1 : 1;
+        PlaceAt i = by_name.v[k];
+        PlaceAt before = k ? by_name.v[k - 1] : NONE;
+        b32 same = before != NONE && nodes.v[before].parent == nodes.v[i].parent && Str8Match(own.v[before], own.v[i]);
+        nth.v[i] = same ? nth.v[before] + 1 : 1;
     }
 
     for (u32 i = 0; i < def_nodes; i++) { /* parents come before their children */
-        PNode *n = &nodes[i];
+        PNode *n = &nodes.v[i];
         String8 up;
         if (n->parent == NONE) {
             up = Str8Cat2(arena, a->f->path, Str8Lit("#"));
         } else {
-            up = Str8Cat2(arena, nodes[n->parent].id, Str8Lit("."));
+            up = Str8Cat2(arena, nodes.v[n->parent].id, Str8Lit("."));
         }
-        if (nth[i] > 1) {
-            n->id = Str8F(arena, "%.*s%.*s~%u", Str8Expand(up), Str8Expand(own[i]), nth[i]);
+        if (nth.v[i] > 1) {
+            n->id = Str8F(arena, "%.*s%.*s~%u", Str8Expand(up), Str8Expand(own.v[i]), nth.v[i]);
         } else {
-            n->id = Str8Cat2(arena, up, own[i]);
+            n->id = Str8Cat2(arena, up, own.v[i]);
         }
     }
 }
@@ -533,19 +547,19 @@ internal b32 blank_line(Assembly *a, u32 line) {
 /* Text nodes for the lines of a container (NONE: the file) that no child
  * covers, without the blank lines at their ends: @head before the first
  * child, @after:CHILD after each. */
-internal void text_gaps(Assembly *a, u32 container, u32 def_nodes) {
+internal void text_gaps(Assembly *a, PlaceAt container, u32 def_nodes) {
     Arena *arena = a->arena;
-    PNode *nodes = a->nodes;
-    if (a->last_child[container == NONE ? 0 : container + 1] == NONE) {
+    PNodes nodes = a->nodes;
+    if (a->last_child.v[container == NONE ? 0 : container + 1] == NONE) {
         return; /* no children: its text is its own */
     }
-    u32 from = container == NONE ? 1 : nodes[container].line0;
-    u32 to = container == NONE ? a->f->lines : nodes[container].line1;
+    u32 from = container == NONE ? 1 : nodes.v[container].line0;
+    u32 to = container == NONE ? a->f->lines : nodes.v[container].line1;
     String8 up;
     if (container == NONE) {
         up = Str8Cat2(arena, a->f->path, Str8Lit("#"));
     } else {
-        up = Str8Cat2(arena, nodes[container].id, Str8Lit("."));
+        up = Str8Cat2(arena, nodes.v[container].id, Str8Lit("."));
     }
 
     String8 after = { 0 };
@@ -553,19 +567,19 @@ internal void text_gaps(Assembly *a, u32 container, u32 def_nodes) {
     b32 first = b_true;
     for (u32 k = 0; k <= def_nodes; k++) {
         b32 end = k == def_nodes;
-        if (!end && nodes[k].parent != container) {
+        if (!end && nodes.v[k].parent != container) {
             continue;
         }
         /* the gap before child k (or before the end) */
-        u32 g0 = line, g1 = end ? to : nodes[k].line0 - 1;
+        u32 g0 = line, g1 = end ? to : nodes.v[k].line0 - 1;
         while (g0 <= g1 && blank_line(a, g0)) {
             g0++;
         }
         while (g1 >= g0 && blank_line(a, g1)) {
             g1--;
         }
-        if (g0 <= g1 && a->node_count < a->cap) {
-            PNode *n = &nodes[a->node_count++];
+        if (g0 <= g1 && a->node_count < a->nodes.count) {
+            PNode *n = &nodes.v[a->node_count++];
             n->kind = Str8Lit("text");
             n->line0 = g0;
             n->line1 = g1;
@@ -578,27 +592,26 @@ internal void text_gaps(Assembly *a, u32 container, u32 def_nodes) {
                 n->id = Str8F(arena, "%.*s@after:%.*s", Str8Expand(up), Str8Expand(after));
             }
             for (u32 l = g0; l <= g1; l++) {
-                a->owner[l] = a->node_count - 1;
+                a->owner.v[l] = a->node_count - 1;
             }
         }
         if (end) {
             break;
         }
         first = b_false;
-        after = Str8Skip(nodes[k].id, up.size);
-        line = nodes[k].line1 + 1;
+        after = Str8Skip(nodes.v[k].id, up.size);
+        line = nodes.v[k].line1 + 1;
     }
 }
 
 /* What a file's frontend said (its definitions, aliases and mentions), made
  * into its places: nodes with ids, the names they go by, where those are
  * written, and the node each mention is in. */
-internal void assemble(Project *p, PFile *f) {
-    f->node_count = f->name_count = f->site_count = 0;
-    f->nodes = 0;
-    f->names = 0;
-    f->sites = 0;
-    if (!f->lines || !f->def_count) {
+internal void assemble(Project *p, PFile *f, FDefs defs, FAliases aliases) {
+    SetCounted(f->nodes, f->node_count, (PNodes){ 0 });
+    SetCounted(f->names, f->name_count, (PNames){ 0 });
+    SetCounted(f->sites, f->site_count, (PSites){ 0 });
+    if (!f->lines || !defs.count) {
         for (u32 i = 0; i < f->ref_count; i++) {
             f->refs[i].node = NONE;
         }
@@ -607,33 +620,32 @@ internal void assemble(Project *p, PFile *f) {
     /* The text, read again for this: the project does not keep it (see
      * Code_Text). It may have changed since the file was listed; the next
      * refresh sees to that, and here the lines are counted again. */
-    ArenaTemp tmp = ScratchGet(0, 0);
+    ArenaTemp tmp = ScratchGet(&p->arena, 1);
     String8 text = f->text.size ? f->text : OS_FileRead(tmp.arena, Str8PathJoin(tmp.arena, p->root, f->path));
     Scan_TextMetrics(text, &f->lines, &f->cols);
 
-    Assembly a = { .f = f, .arena = p->arena, .text = text };
+    Assembly a = { .f = f, .defs = defs, .aliases = aliases, .arena = p->arena, .text = text };
     a.line_at = line_starts(tmp.arena, text, f->lines);
-    Sort(f->defs, f->def_count, sizeof(FDef), cmp_fdef, 0);
-    a.cap = f->def_count * 2 + 2;
-    a.nodes = PushArray(p->arena, PNode, a.cap);
-    a.last_child = PushArrayNoZero(tmp.arena, u32, a.cap + 1);
-    a.names = PushArray(p->arena, PName, f->def_count + f->alias_count + 1);
-    a.sites = PushArray(p->arena, PSite, f->def_count + 1);
-    for (u32 i = 0; i <= a.cap; i++) {
-        a.last_child[i] = NONE;
+    Sort(defs.v, defs.count, sizeof(FDef), cmp_fdef, 0);
+    a.nodes = PNodesMake(p->arena, defs.count * 2 + 2);
+    a.last_child = PlacesMakeNoZero(tmp.arena, a.nodes.count + 1);
+    a.names = PNamesMake(p->arena, defs.count + aliases.count + 1);
+    a.sites = PSitesMake(p->arena, defs.count + 1);
+    for (u32 i = 0; i < a.last_child.count; i++) {
+        a.last_child.v[i] = NONE;
     }
 
     place_defs(&a);
     u32 def_nodes = a.node_count;
 
     /* the innermost definition on each line */
-    a.owner = PushArrayNoZero(tmp.arena, u32, f->lines + 2);
+    a.owner = PlacesMakeNoZero(tmp.arena, f->lines + 2);
     for (u32 l = 0; l <= f->lines + 1; l++) {
-        a.owner[l] = NONE;
+        a.owner.v[l] = NONE;
     }
     for (u32 i = 0; i < def_nodes; i++) {
-        for (u32 l = a.nodes[i].line0; l <= a.nodes[i].line1; l++) {
-            a.owner[l] = i;
+        for (u32 l = a.nodes.v[i].line0; l <= a.nodes.v[i].line1; l++) {
+            a.owner.v[l] = i;
         }
     }
 
@@ -643,29 +655,28 @@ internal void assemble(Project *p, PFile *f) {
         text_gaps(&a, c == def_nodes ? NONE : c, def_nodes);
     }
     for (u32 i = 0; i < a.node_count; i++) {
-        node_finish(p->arena, &a.nodes[i], text, a.line_at);
+        node_finish(p->arena, &a.nodes.v[i], text, a.line_at);
     }
 
     /* each mention: the node its line is in */
     for (u32 i = 0; i < f->ref_count; i++) {
         PRef *r = &f->refs[i];
-        r->node = r->line >= 1 && r->line <= f->lines ? a.owner[r->line] : NONE;
+        r->node = r->line >= 1 && r->line <= f->lines ? a.owner.v[r->line] : NONE;
     }
-    f->nodes = a.nodes;
-    f->node_count = a.node_count;
-    f->names = a.names;
-    f->name_count = a.name_count;
-    f->sites = a.sites;
-    f->site_count = a.site_count;
+    SetCounted(f->nodes, f->node_count, PNodesSub(a.nodes, 0, a.node_count));
+    SetCounted(f->names, f->name_count, PNamesSub(a.names, 0, a.name_count));
+    SetCounted(f->sites, f->site_count, PSitesSub(a.sites, 0, a.site_count));
     ScratchRelease(tmp);
 }
 
 /* ---- running the plugins ---- */
 
-internal u32 file_find(Project *p, String8 path) {
-    u32 lo = 0, hi = p->file_count;
+internal FileAt file_find(Project *p, String8 path) {
+#define CBELT_UNSAFE "one past the last file"
+    FileAt lo = 0, hi = p->file_count;
+#undef CBELT_UNSAFE
     while (lo < hi) {
-        u32 mid = lo + (hi - lo) / 2;
+        FileAt mid = lo + (hi - lo) / 2;
         int c = Str8Cmp(p->files[mid].path, path);
         if (!c)
             return mid;
@@ -677,61 +688,51 @@ internal u32 file_find(Project *p, String8 path) {
     return NONE;
 }
 
-#define PUSH_GROW(arena, arr, count, cap, T)                                                                           \
-    do {                                                                                                               \
-        if ((count) == (cap)) {                                                                                        \
-            u32 ncap_ = (cap) ? (cap) * 2 : 16;                                                                        \
-            T *grown_ = PushArrayNoZero((arena), T, ncap_);                                                            \
-            if (count)                                                                                                 \
-                MemCopy(grown_, (arr), sizeof(T) * (count));                                                           \
-            (arr) = grown_;                                                                                            \
-            (cap) = ncap_;                                                                                             \
-        }                                                                                                              \
-    } while (0)
+/* where what an answer says of each file goes to be kept (kept_store), and the frontend's key; to: 0, it isn't kept */
+typedef struct {
+    Out *to;
+    String8 cmd;
+} Capture;
 
-internal void capture_file(Project *p, PFile *f, u8 *from, u8 *to) {
-    if (!p->capture || !f || to <= from)
+/* `said`: a file's lines in the answer */
+#define CBELT_UNSAFE "it holds all it is given, and so nothing that points into it is lost"
+internal void capture_file(Capture const *c, PFile const *f, String8 said) {
+    if (!c->to || !said.size)
         return;
-    b32 open_end = to[-1] != '\n';
-    OutF(p->capture, "F\t%.*s\t%.*s\t%llu\n", Str8Expand(f->hash), Str8Expand(p->capture_cmd),
-         (unsigned long long)((usize)(to - from) + (open_end ? 1 : 0)));
-    OutStr(p->capture, Str8(from, (usize)(to - from)));
+    b32 open_end = said.str[said.size - 1] != '\n';
+    OutF(c->to, "F\t%.*s\t%.*s\t%llu\n", Str8Expand(f->hash), Str8Expand(c->cmd),
+         (unsigned long long)(said.size + (open_end ? 1 : 0)));
+    OutStr(c->to, said);
     if (open_end)
-        OutStr(p->capture, Str8Lit("\n"));
+        OutStr(c->to, Str8Lit("\n"));
 }
-
-/* A file whose answer is all read: its colours copied out of the answer
- * (which goes once it is read), its nodes made from its definitions, and
- * those let go: they live in the answer's scratch, and are of no use after */
-internal void file_read(Project *p, PFile *f) {
-    if (!f)
-        return;
-    f->paint_packed = paints_pack(p->arena, f->paint_raw);
-    f->paint_raw = Str8(0, 0);
-    Sort(f->refs, f->ref_count, sizeof(PRef), cmp_pref, 0);
-    assemble(p, f);
-    f->dirty = b_false;
-    f->defs = 0;
-    f->def_count = 0;
-    f->aliases = 0;
-    f->alias_count = 0;
-}
+#undef CBELT_UNSAFE
 
 /* the file of an answer being read: its records go into arrays whose room is known */
 typedef struct {
     Project *p;
     Arena *tmp; /* fields with escapes, undone, until interned; and what assemble() uses up */
-    PFile *f;   /* 0: a file not wanted (not dirty, not known): its records are passed over */
-    u32 def_cap, alias_cap, ref_cap, imp_cap;
-    u8 *seg;        /* where the file's lines began */
-    u8 *paint_from; /* where its colours begin */
+    Capture const *capture;
+    PFile *f; /* 0: a file not wanted (not dirty, not known): its records are passed over */
+    FDefs defs;
+    FAliases aliases;
+    PRefs refs;
+    FImps imps;
+    u32 def_count, alias_count, ref_count, imp_count; /* so many are read */
+    usize seg;                                        /* where in the answer the file's lines began */
+    usize paint_from, paint_to;                       /* and its colours; from 0 to 0: none yet */
 } AnswerFile;
+
+/* a line's fields, as they are (escapes not undone) */
+typedef struct {
+    String8 v[8];
+    u32 count;
+} Fields;
 
 /* How many of each record the file that starts at `ahead` has, so each
  * array is made once at its size: grown by doubling in an arena, every
  * smaller copy would stay behind */
 internal void answer_make_room(AnswerFile *a, String8 ahead) {
-    PFile *f = a->f;
     u32 nd = 0, na = 0, nr = 0, ni = 0;
     while (ahead.size) {
         String8 l = Str8Eat(&ahead, '\n');
@@ -745,53 +746,55 @@ internal void answer_make_room(AnswerFile *a, String8 ahead) {
         nr += c == 'r';
         ni += c == 'i';
     }
-    if (nd) {
-        f->defs = PushArrayNoZero(a->tmp, FDef, nd);
-        a->def_cap = nd;
-    }
-    if (na) {
-        f->aliases = PushArrayNoZero(a->tmp, FAlias, na);
-        a->alias_cap = na;
-    }
-    if (nr) {
-        f->refs = PushArrayNoZero(a->p->arena, PRef, nr);
-        a->ref_cap = nr;
-    }
-    if (ni) {
-        f->imps = PushArrayNoZero(a->p->arena, FImp, ni);
-        a->imp_cap = ni;
-    }
+    a->defs = FDefsMake(a->tmp, nd);
+    a->aliases = FAliasesMake(a->tmp, na);
+    a->refs = PRefsMakeNoZero(a->p->arena, nr);
+    a->imps = FImpsMake(a->p->arena, ni);
 }
 
-/* f PATH: the file before it is done, and this one begins (`rest` is what follows the line) */
-internal void answer_file(AnswerFile *a, String8 path, u8 *line_start, String8 rest, u8 *end) {
+/* A file whose answer is all read, up to `at`: its colours copied out of the answer (which goes once it is read), its nodes made
+ * from its definitions. Those live in the answer's scratch, and are of no use after */
+internal void answer_done(AnswerFile *a, String8 answer, usize at) {
     Project *p = a->p;
-    capture_file(p, a->f, a->seg, line_start);
-    file_read(p, a->f);
-    a->seg = rest.size ? rest.str : end;
-    u32 at = file_find(p, field(a->tmp, path));
-    PFile *f = at != NONE && p->files[at].dirty ? &p->files[at] : 0;
-    a->f = f;
-    a->def_cap = a->alias_cap = a->ref_cap = a->imp_cap = 0;
-    a->paint_from = 0;
+    PFile *f = a->f;
     if (!f)
         return;
-    f->def_count = f->alias_count = f->ref_count = f->imp_count = f->paint_count = f->mod_count = 0;
-    f->paint_raw = Str8(0, 0);
-    answer_make_room(a, rest);
+    SetCounted(f->refs, f->ref_count, PRefsSub(a->refs, 0, a->ref_count));
+    SetCounted(f->imps, f->imp_count, FImpsSub(a->imps, 0, a->imp_count));
+    capture_file(a->capture, f, Str8Substr(answer, a->seg, at));
+    f->paint_packed = paints_pack(p->arena, Str8Substr(answer, a->paint_from, a->paint_to));
+    Sort(f->refs, f->ref_count, sizeof(PRef), cmp_pref, 0);
+    assemble(p, f, FDefsSub(a->defs, 0, a->def_count), FAliasesSub(a->aliases, 0, a->alias_count));
+    f->dirty = b_false;
+}
+
+/* f PATH, at `at` in the answer: the file before it is done, and this one begins, with the line at `next` */
+internal void answer_file(AnswerFile *a, String8 path, String8 answer, usize at, usize next) {
+    Project *p = a->p;
+    answer_done(a, answer, at);
+    a->seg = next;
+    FileAt known = file_find(p, field(a->tmp, path));
+    PFile *f = known != NONE && p->files[known].dirty ? &p->files[known] : 0;
+    a->f = f;
+    a->def_count = a->alias_count = a->ref_count = a->imp_count = 0;
+    a->paint_from = a->paint_to = 0;
+    if (!f)
+        return;
+    CutCounted(f->paints, f->paint_count, 0);
+    f->mod_count = 0;
+    answer_make_room(a, Str8Skip(answer, next));
 }
 
 /* d KIND LINE0 LINE1 NAME [FLAGS [NAME_LINE NAME_COL]] */
-internal void answer_def(AnswerFile *a, String8 *fld, u32 nf) {
-    PFile *f = a->f;
-    PUSH_GROW(a->tmp, f->defs, f->def_count, a->def_cap, FDef);
-    FDef *d = &f->defs[f->def_count++];
-    MemZero(d, sizeof(*d));
-    d->kind = interned(a->p, field(a->tmp, fld[1]));
-    d->line0 = (u32)Str8ToU64(fld[2], 10);
-    d->line1 = (u32)Str8ToU64(fld[3], 10);
-    d->name = interned(a->p, field(a->tmp, fld[4]));
-    String8 flags = nf > 5 ? fld[5] : Str8(0, 0);
+internal void answer_def(AnswerFile *a, Fields *fld) {
+    if (a->def_count == a->defs.count)
+        return;
+    FDef *d = &a->defs.v[a->def_count++];
+    d->kind = interned(a->p, field(a->tmp, fld->v[1]));
+    d->line0 = (u32)Str8ToU64(fld->v[2], 10);
+    d->line1 = (u32)Str8ToU64(fld->v[3], 10);
+    d->name = interned(a->p, field(a->tmp, fld->v[4]));
+    String8 flags = fld->count > 5 ? fld->v[5] : (String8){ 0 };
     for (usize k = 0; k < flags.size; k++) {
         if (flags.str[k] == 'a')
             d->anon = b_true;
@@ -806,70 +809,70 @@ internal void answer_def(AnswerFile *a, String8 *fld, u32 nf) {
     }
     if (!d->name.size)
         d->anon = b_true;
-    if (nf >= 8) {
-        d->name_line = (u32)Str8ToU64(fld[6], 10);
-        d->name_col = (u32)Str8ToU64(fld[7], 10);
+    if (fld->count >= 8) {
+        d->name_line = (u32)Str8ToU64(fld->v[6], 10);
+        d->name_col = (u32)Str8ToU64(fld->v[7], 10);
     }
 }
 
 /* a LINE NAME */
-internal void answer_alias(AnswerFile *a, String8 *fld) {
-    PFile *f = a->f;
-    PUSH_GROW(a->tmp, f->aliases, f->alias_count, a->alias_cap, FAlias);
-    FAlias *al = &f->aliases[f->alias_count++];
-    al->line = (u32)Str8ToU64(fld[1], 10);
-    al->name = interned(a->p, field(a->tmp, fld[2]));
+internal void answer_alias(AnswerFile *a, Fields *fld) {
+    if (a->alias_count == a->aliases.count)
+        return;
+    FAlias *al = &a->aliases.v[a->alias_count++];
+    al->line = (u32)Str8ToU64(fld->v[1], 10);
+    al->name = interned(a->p, field(a->tmp, fld->v[2]));
 }
 
 /* r TYPE LINE COL NAME [FLAGS [QUALIFIER]] */
-internal void answer_ref(AnswerFile *a, String8 *fld, u32 nf) {
-    PFile *f = a->f;
-    PUSH_GROW(a->p->arena, f->refs, f->ref_count, a->ref_cap, PRef);
-    PRef *x = &f->refs[f->ref_count++];
-    x->type = atom(a->p, field(a->tmp, fld[1]));
-    x->line = (u32)Str8ToU64(fld[2], 10);
-    x->col = (u32)Str8ToU64(fld[3], 10);
-    x->name = atom(a->p, field(a->tmp, fld[4]));
+internal void answer_ref(AnswerFile *a, Fields *fld) {
+    if (a->ref_count == a->refs.count)
+        return;
+    PRef *x = &a->refs.v[a->ref_count++];
+    x->type = atom(a->p, field(a->tmp, fld->v[1]));
+    x->line = (u32)Str8ToU64(fld->v[2], 10);
+    x->col = (u32)Str8ToU64(fld->v[3], 10);
+    x->name = atom(a->p, field(a->tmp, fld->v[4]));
     x->node = NONE;
-    x->member = nf > 5 && Str8FindByte(fld[5], 'm') != STR8_NOT_FOUND;
-    x->qual = nf > 6 ? atom(a->p, field(a->tmp, fld[6])) : 0;
+    x->member = fld->count > 5 && Str8FindByte(fld->v[5], 'm') != STR8_NOT_FOUND;
+    x->qual = fld->count > 6 ? atom(a->p, field(a->tmp, fld->v[6])) : 0;
 }
 
 /* i LINE TARGET [FLAGS [ALIAS]] */
-internal void answer_import(AnswerFile *a, String8 *fld, u32 nf) {
-    PFile *f = a->f;
-    PUSH_GROW(a->p->arena, f->imps, f->imp_count, a->imp_cap, FImp);
-    FImp *im = &f->imps[f->imp_count++];
-    String8 flags = nf > 3 ? fld[3] : Str8(0, 0);
-    im->line = (u32)Str8ToU64(fld[1], 10);
-    im->target = interned(a->p, field(a->tmp, fld[2]));
+internal void answer_import(AnswerFile *a, Fields *fld) {
+    if (a->imp_count == a->imps.count)
+        return;
+    FImp *im = &a->imps.v[a->imp_count++];
+    String8 flags = fld->count > 3 ? fld->v[3] : (String8){ 0 };
+    im->line = (u32)Str8ToU64(fld->v[1], 10);
+    im->target = interned(a->p, field(a->tmp, fld->v[2]));
     im->passed = Str8FindByte(flags, 'x') != STR8_NOT_FOUND;
     im->qualified = Str8FindByte(flags, 'q') != STR8_NOT_FOUND;
     im->text = Str8FindByte(flags, 't') != STR8_NOT_FOUND;
-    im->alias = nf > 4 ? interned(a->p, field(a->tmp, fld[4])) : Str8(0, 0);
+    im->alias = fld->count > 4 ? interned(a->p, field(a->tmp, fld->v[4])) : (String8){ 0 };
 }
 
-/* a line's fields, as they are (escapes not undone); how many */
-internal u32 answer_fields(String8 line, String8 *fld, u32 max) {
-    u32 nf = 0;
-    while (nf < max) {
+internal Fields answer_fields(String8 line) {
+    Fields f = { 0 };
+    while (f.count < ArrayCount(f.v)) {
         b32 last = Str8FindByte(line, '\t') == STR8_NOT_FOUND;
-        fld[nf++] = Str8Eat(&line, '\t');
+        f.v[f.count++] = Str8Eat(&line, '\t');
         if (last)
             break;
     }
-    return nf;
+    return f;
 }
 
 /* An answer, read where it is. What is kept is taken out of it: names
  * (interned, see atom()), numbers, and the lines of colour; nothing points
  * into it afterwards, so whoever holds it may let it go. */
-internal void parse_answer(Project *p, String8 out, String8 who, b32 header_seen) {
-    ArenaTemp tmp = ScratchGet(0, 0);
-    AnswerFile a = { .p = p, .tmp = tmp.arena };
-    u8 *end = out.str + out.size;
+internal void parse_answer(Project *p, String8 out, String8 who, b32 header_seen, Capture const *capture) {
+    ArenaTemp tmp = ScratchGet(&p->arena, 1);
+    AnswerFile a = { .p = p, .tmp = tmp.arena, .capture = capture };
+    String8 whole = out;
     b32 header = header_seen;
     while (out.size) {
+        usize at = whole.size - out.size;
         String8 line = Str8Eat(&out, '\n');
         if (!line.size)
             continue;
@@ -880,16 +883,16 @@ internal void parse_answer(Project *p, String8 out, String8 who, b32 header_seen
         if (a.f && header && line.size > 2 && line.str[0] == 'p' && line.str[1] == '\t') {
             if (!p->colours)
                 continue;
-            if (!a.paint_from)
-                a.paint_from = line.str;
-            a.f->paint_raw = Str8(a.paint_from, (usize)(line.str + line.size - a.paint_from));
+            if (!a.paint_to)
+                a.paint_from = at;
+            a.paint_to = at + line.size;
             continue;
         }
-        String8 fld[8];
-        u32 nf = answer_fields(line, fld, ArrayCount(fld));
-        String8 r = fld[0];
+        Fields fld = answer_fields(line);
+        u32 nf = fld.count;
+        String8 r = fld.v[0];
         if (Str8Match(r, Str8Lit("lopan-front"))) {
-            header = nf >= 2 && Str8ToU64(fld[1], 10) == 1;
+            header = nf >= 2 && Str8ToU64(fld.v[1], 10) == 1;
             if (header)
                 continue;
         }
@@ -899,7 +902,7 @@ internal void parse_answer(Project *p, String8 out, String8 who, b32 header_seen
             return;
         }
         if (Str8Match(r, Str8Lit("f")) && nf >= 2) {
-            answer_file(&a, fld[1], fld[0].str, out, end);
+            answer_file(&a, fld.v[1], whole, at, whole.size - out.size);
             continue;
         }
         if (!a.f || r.size != 1)
@@ -907,30 +910,29 @@ internal void parse_answer(Project *p, String8 out, String8 who, b32 header_seen
         switch (r.str[0]) {
         case 'd':
             if (nf >= 5)
-                answer_def(&a, fld, nf);
+                answer_def(&a, &fld);
             break;
         case 'a':
             if (nf >= 3)
-                answer_alias(&a, fld);
+                answer_alias(&a, &fld);
             break;
         case 'r':
             if (nf >= 5)
-                answer_ref(&a, fld, nf);
+                answer_ref(&a, &fld);
             break;
         case 'i':
             if (nf >= 3)
-                answer_import(&a, fld, nf);
+                answer_import(&a, &fld);
             break;
         case 'm': /* m NAME */
             if (nf >= 2 && a.f->mod_count < ArrayCount(a.f->mods))
-                a.f->mods[a.f->mod_count++] = interned(p, field(tmp.arena, fld[1]));
+                a.f->mods[a.f->mod_count++] = interned(p, field(tmp.arena, fld.v[1]));
             break;
         default:
             break;
         }
     }
-    capture_file(p, a.f, a.seg, end);
-    file_read(p, a.f);
+    answer_done(&a, whole, whole.size);
     ScratchRelease(tmp);
 }
 
@@ -938,7 +940,8 @@ internal void parse_answer(Project *p, String8 out, String8 who, b32 header_seen
 
 internal int cmp_kept(void const *a, void const *b, void *ctx) {
     (void)ctx;
-    return Str8Cmp(((Kept const *)a)->key, ((Kept const *)b)->key);
+    Kept const *x = a, *y = b;
+    return Str8Cmp(x->key, y->key);
 }
 
 /* everything a frontend's answer depends on besides the file: the table,
@@ -955,11 +958,13 @@ internal String8 kept_stamp(Project *p, Arena *arena) {
         OutStr(&o, dirs[d]);
         OS_DirEntries es = OS_DirListKinds(arena, dirs[d]);
         for (u32 i = 0; i < es.count; i++) {
-            OS_Stat st = OS_StatPath(Str8PathJoin(arena, dirs[d], es.names[i]));
+#define CBELT_UNSAFE "there are es.count"
+            String8 name = es.names[i];
+#undef CBELT_UNSAFE
+            OS_Stat st = OS_StatPath(Str8PathJoin(arena, dirs[d], name));
             if (st.kind != OS_Kind_File)
                 continue;
-            OutF(&o, "\n%.*s %llu %llu", Str8Expand(es.names[i]), (unsigned long long)st.size,
-                 (unsigned long long)st.mtime);
+            OutF(&o, "\n%.*s %llu %llu", Str8Expand(name), (unsigned long long)st.size, (unsigned long long)st.mtime);
         }
     }
     String8 stamp = HashToHex(arena, HashBytes(OutString(&o)));
@@ -971,7 +976,7 @@ internal void kept_load(Project *p) {
     p->kept_first = b_true;
     p->kept_stamp = kept_stamp(p, p->arena);
     String8 path = Code_CachePath(p, p->arena, "parsed");
-    if (!path.size)
+    if (!path.size || p->kept_arena)
         return;
     p->kept_arena = ArenaAlloc(GB(8));
     String8 all = OS_FileRead(p->kept_arena, path);
@@ -979,20 +984,19 @@ internal void kept_load(Project *p) {
     String8 magic = Str8Eat(&head, '\t');
     if (!Str8Match(magic, Str8Lit("lopan-parsed 1")) || !Str8Match(head, p->kept_stamp))
         return;
-    u32 cap = 0;
+    KeptArray kept = { 0 };
     while (all.size) {
         String8 line = Str8Eat(&all, '\n');
-        String8 tag = Str8Eat(&line, '\t'), hash = Str8Eat(&line, '\t'), cmd = Str8Eat(&line, '\t');
+        String8 tag = Str8Eat(&line, '\t'), key = line; /* "hash<tab>cmd", as written */
+        String8 hash = Str8Eat(&line, '\t'), cmd = Str8Eat(&line, '\t');
         usize n = (usize)Str8ToU64(line, 10);
         if (!Str8Match(tag, Str8Lit("F")) || n > all.size)
             break; /* cut short: what is whole is kept */
-        PUSH_GROW(p->kept_arena, p->kept, p->kept_count, cap, Kept);
-        Kept *k = &p->kept[p->kept_count++];
-        k->key = Str8(hash.str, (usize)(cmd.str + cmd.size - hash.str)); /* "hash<tab>cmd", as written */
-        k->raw = Str8Prefix(all, n);
-        k->used = b_false;
+        KeptArrayPush(p->kept_arena, &kept,
+                      (Kept){ .key = Str8Prefix(key, hash.size + 1 + cmd.size), .raw = Str8Prefix(all, n) });
         all = Str8Skip(all, n);
     }
+    SetCounted(p->kept, p->kept_count, kept);
     Sort(p->kept, p->kept_count, sizeof(Kept), cmp_kept, 0);
 }
 
@@ -1002,10 +1006,11 @@ internal Kept *kept_find(Project *p, String8 hash, String8 cmd) {
     u8 buf[160];
     if (hash.size + cmd.size + 1 > sizeof(buf))
         return 0;
-    MemCopy(buf, hash.str, hash.size);
-    buf[hash.size] = '\t';
-    MemCopy(buf + hash.size + 1, cmd.str, cmd.size);
-    String8 key = Str8(buf, hash.size + 1 + cmd.size);
+    Buf b = BufOn(Str8Of(buf));
+    BufStr(&b, hash);
+    BufByte(&b, '	');
+    BufStr(&b, cmd);
+    String8 key = BufDone(&b);
     u32 lo = 0, hi = p->kept_count;
     while (lo < hi) {
         u32 mid = (lo + hi) / 2;
@@ -1051,29 +1056,32 @@ internal void kept_store(Project *p, Out *fresh) {
         OS_FileAppend(path, OutString(fresh));
     }
     if (p->kept_first) {
+        SetCounted(p->kept, p->kept_count, (Kepts){ 0 });
         if (p->kept_arena)
             ArenaRelease(p->kept_arena);
         p->kept_arena = 0;
-        p->kept = 0;
-        p->kept_count = 0;
         p->kept_first = b_false;
     }
     ArenaRelease(arena);
 }
 
+Slice(FileAts, FileAt);
+
 internal int cmp_file_size(void const *a, void const *b, void *ctx) {
-    u32 x = *(u32 const *)a, y = *(u32 const *)b;
-    PFile *files = (PFile *)ctx;
-    u64 sx = files[x].size, sy = files[y].size;
+    FileAt const *pa = a, *pb = b;
+    Project *p = ctx;
+    FileAt x = *pa, y = *pb;
+    u64 sx = p->files[x].size, sy = p->files[y].size;
     if (sx != sy)
         return sx > sy ? -1 : 1;
     return (x > y) - (x < y);
 }
 
 /* The files frontend c is to read (changed, of its language, with lines),
- * their old answers cleared; into mine. A path with a newline in it cannot
+ * their old answers cleared. A path with a newline in it cannot
  * be passed on a line. */
-internal u32 front_files(Project *p, u32 c, u32 *mine) {
+internal FileAts front_files(Project *p, FrontAt c, Arena *arena) {
+    FileAts mine = FileAtsMakeNoZero(arena, p->file_count);
     u32 n = 0;
     for (u32 i = 0; i < p->file_count; i++) {
         PFile *f = &p->files[i];
@@ -1083,25 +1091,27 @@ internal u32 front_files(Project *p, u32 c, u32 *mine) {
         if (Str8FindByte(f->path, '\n') != STR8_NOT_FOUND) {
             continue;
         }
-        f->def_count = f->alias_count = f->ref_count = f->imp_count = f->paint_count = 0;
-        f->paint_raw = Str8(0, 0);
-        mine[n++] = i;
+        SetCounted(f->refs, f->ref_count, (PRefs){ 0 });
+        SetCounted(f->imps, f->imp_count, (FImps){ 0 });
+        CutCounted(f->paints, f->paint_count, 0);
+        mine.v[n++] = i;
     }
-    return n;
+    return FileAtsSub(mine, 0, n);
 }
 
 /* Files read before, by this frontend as it is now: their kept answers are
- * taken, and they are left out of mine. How many are left. */
-internal u32 front_from_kept(Project *p, FrontCmd *fc, String8 cmd_key, u32 *mine, u32 n) {
+ * taken. Those that are left. */
+internal FileAts front_from_kept(Project *p, FrontCmd *fc, String8 cmd_key, FileAts mine) {
+    Capture not_again = { 0 };
     Out again = OutMake();
     OutStr(&again, Str8Lit("lopan-front 1\n"));
     u32 left = 0;
-    for (u32 k = 0; k < n; k++) {
-        PFile *f = &p->files[mine[k]];
+    for (u32 k = 0; k < mine.count; k++) {
+        PFile *f = &p->files[mine.v[k]];
         b32 keyable = Str8FindByte(f->path, '\t') == STR8_NOT_FOUND && Str8FindByte(f->path, '\\') == STR8_NOT_FOUND;
         Kept *kept = keyable ? kept_find(p, f->hash, cmd_key) : 0;
         if (!kept) {
-            mine[left++] = mine[k];
+            mine.v[left++] = mine.v[k];
             continue;
         }
         kept->used = b_true;
@@ -1110,22 +1120,22 @@ internal u32 front_from_kept(Project *p, FrontCmd *fc, String8 cmd_key, u32 *min
         OutStr(&again, Str8Lit("\n"));
         OutStr(&again, kept->raw);
     }
-    if (left < n) {
-        parse_answer(p, OutString(&again), fc->line, b_true);
+    if (left < mine.count) {
+        parse_answer(p, OutString(&again), fc->line, b_true, &not_again);
     }
     ArenaRelease(again.arena);
-    return left;
+    return FileAtsSub(mine, 0, left);
 }
 
 /* A few files, and a frontend that stays running: asked, with no start-up
  * to pay. False if it died (it is then run the usual way). */
-internal b32 front_ask_server(Project *p, FrontCmd *fc, u32 *mine, u32 n, Arena *scratch, Out *fresh) {
+internal b32 front_ask_server(Project *p, FrontCmd *fc, FileAts mine, Arena *scratch, Capture const *capture) {
     if (!fc->proc.pid) {
         front_serve(p, fc);
     }
     Out list = OutMake();
-    for (u32 k = 0; k < n; k++) {
-        OutStr(&list, p->files[mine[k]].path);
+    for (u32 k = 0; k < mine.count; k++) {
+        OutStr(&list, p->files[mine.v[k]].path);
         OutStr(&list, Str8Lit("\n"));
     }
     OutStr(&list, Str8Lit("\n"));
@@ -1133,9 +1143,7 @@ internal b32 front_ask_server(Project *p, FrontCmd *fc, u32 *mine, u32 n, Arena 
     fc->asked_ms = OS_NowMs();
     b32 answered = OS_ProcAsk(&fc->proc, scratch, OutString(&list), Str8Lit("."), &answer);
     if (answered) {
-        p->capture = p->keeps ? fresh : 0;
-        parse_answer(p, answer, fc->line, b_true);
-        p->capture = 0;
+        parse_answer(p, answer, fc->line, b_true, capture);
     } else {
         OS_ProcStop(&fc->proc);
         fc->serves = b_false;
@@ -1147,11 +1155,12 @@ internal b32 front_ask_server(Project *p, FrontCmd *fc, u32 *mine, u32 n, Arena 
 /* The files dealt out to as many runs as there are processors (its work is
  * all in reading code, file by file), by size, biggest first, each to the
  * run with the least so far, so the runs end together. */
-internal void front_run_all(Project *p, u32 c, u32 *mine, u32 n, Out *fresh) {
+#define CBELT_UNSAFE "each run owns two arenas, and cbelt follows no owner in an array"
+internal void front_run_all(Project *p, FrontAt c, FileAts mine, Capture const *capture) {
     FrontCmd *fc = &p->cmds[c];
-    u32 runs = Min(OS_CpuCount(), (n + 15) / 16);
+    u32 n = (u32)mine.count, runs = Min(OS_CpuCount(), (n + 15) / 16);
     runs = Clamp(1, runs, 32);
-    Sort(mine, n, sizeof(u32), cmp_file_size, p->files);
+    Sort(mine.v, n, sizeof(FileAt), cmp_file_size, p);
 
     Out lists[32];
     u64 load[32] = { 0 };
@@ -1168,9 +1177,9 @@ internal void front_run_all(Project *p, u32 c, u32 *mine, u32 n, Out *fresh) {
                 least = r;
             }
         }
-        OutStr(&lists[least], p->files[mine[k]].path);
+        OutStr(&lists[least], p->files[mine.v[k]].path);
         OutStr(&lists[least], Str8Lit("\n"));
-        load[least] += p->files[mine[k]].size + 2000;
+        load[least] += p->files[mine.v[k]].size + 2000;
     }
     for (u32 r = 0; r < runs; r++) {
         inputs[r] = OutString(&lists[r]);
@@ -1189,42 +1198,42 @@ internal void front_run_all(Project *p, u32 c, u32 *mine, u32 n, Out *fresh) {
         }
     }
     for (u32 r = 0; r < runs; r++) {
-        p->capture = p->keeps && codes[r] == 0 ? fresh : 0; /* an answer cut short is not kept */
-        parse_answer(p, outputs[r], fc->line, b_false);
-        p->capture = 0;
+        Capture none = { 0 }; /* an answer cut short is not kept */
+        parse_answer(p, outputs[r], fc->line, b_false, codes[r] == 0 ? capture : &none);
         ArenaRelease(arenas[r]);
         ArenaRelease(lists[r].arena);
     }
 }
+#undef CBELT_UNSAFE
 
 /* frontend c reads its files: from what was kept, from a frontend that
  * stays, or by running it. How many files it read. */
-internal u32 front_read(Project *p, u32 c, Out *fresh) {
+internal u32 front_read(Project *p, FrontAt c, Out *fresh) {
     FrontCmd *fc = &p->cmds[c];
     Arena *scratch = ArenaAlloc(GB(1));
-    u32 *mine = PushArrayNoZero(scratch, u32, p->file_count + 1);
-    u32 n = front_files(p, c, mine);
+    FileAts mine = front_files(p, c, scratch);
     if (fc->missing) {
-        n = 0;
+        mine = (FileAts){ 0 };
     }
     String8 cmd_key = HashToHex(scratch, HashBytes(fc->line));
-    if (n && p->kept_count) {
-        n = front_from_kept(p, fc, cmd_key, mine, n);
+    if (mine.count && p->kept_count) {
+        mine = front_from_kept(p, fc, cmd_key, mine);
     }
-    p->capture_cmd = cmd_key;
+#define CBELT_UNSAFE "both are there until the answers are read, here"
+    Capture capture = { p->keeps ? fresh : 0, cmd_key };
+#undef CBELT_UNSAFE
 
     u32 parsed = 0;
     /* a few files changed in a project that is kept open: a frontend that
      * stays is asked, and started for it. Not at the first reading: that
      * one runs and ends, whatever the number of files */
     b32 a_change = p->read_once && p->keep_running;
-    if (n && n <= 8 && fc->serves && a_change && front_ask_server(p, fc, mine, n, scratch, fresh)) {
-        parsed += n;
-        n = 0;
-    }
-    if (n) {
-        front_run_all(p, c, mine, n, fresh);
-        parsed += n;
+    b32 few = mine.count && mine.count <= 8;
+    if (few && fc->serves && a_change && front_ask_server(p, fc, mine, scratch, &capture)) {
+        parsed = (u32)mine.count;
+    } else if (mine.count) {
+        front_run_all(p, c, mine, &capture);
+        parsed = (u32)mine.count;
     }
     ArenaRelease(scratch);
     return parsed;
@@ -1245,7 +1254,7 @@ internal u32 run_frontends(Project *p) {
             continue;
         }
         Sort(f->refs, f->ref_count, sizeof(PRef), cmp_pref, 0);
-        assemble(p, f);
+        assemble(p, f, (FDefs){ 0 }, (FAliases){ 0 });
         f->dirty = b_false;
     }
     if (p->keeps) {

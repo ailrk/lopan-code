@@ -1,0 +1,40 @@
+// cbelt's types for project_serve.c, a part of lopan_project.c
+
+type Hashes ('r : region)
+type Sums ('r : region)
+Sums.ids : Strs 'r 'r
+Sums.sums : Hashes 'r
+Sums.layers : Hashes 'r
+
+// 'l: the layers asked for, which stay when the project is read or opened again
+heap type Serving ('r : region) ('l : region) where 'r != scratch, 'l != scratch
+Serving.p : own Project 'r ptr 'r option
+Serving.sent_arena : own Arena 'r ptr 'r option
+Serving.sent : Sums 'r
+Serving.rest : own Index 'r ptr 'r option
+Serving.ahead_arena : own Arena 'r ptr 'r option
+Serving.layers : own Served 'l ptr 'l option
+
+sum_with : u64 -> u64 -> u64
+index_sums : Index 'x ptr -> Served 's ptr -> Arena 'r ptr -> Sums 'r
+serve_rest_over : Serving 'r 'l ptr -> unit
+serve_ahead : Serving 'r 'l ptr -> unit
+serve_part : Serving 'r 'l ptr -> clears Out 'o ptr -> unit
+serve_changes : Serving 'r 'l ptr -> Index 'x ptr -> Sums 'n -> u64 -> clears Out 'o ptr -> b32
+serve_index_delta : Serving 'r 'l ptr -> Project 'r ptr -> Served 'l ptr -> String8 'a -> clears Out 'o ptr -> unit
+paints_of : Project 'r ptr -> String8 'a -> Paints 'r
+hunks_of : Project 'r ptr -> Arena 's ptr -> String8 'a -> ProjHunks 's 's
+serve_paints : Project 'r ptr -> String8 'a -> clears Out 'o ptr -> unit
+serve_hunks : Project 'r ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> unit
+refresh_flag : String8 'a -> char const ptr -> b32
+serve_greeting : Project 'r ptr -> Arena 's ptr -> clears Out 'o ptr -> unit
+serve_layer : Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> b32
+// another project from here on, or none
+serve_open : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> String8 static
+serve_grain : clears Serving 'r 'l ptr -> Project 'r ptr -> Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> b32
+serve_refresh : clears Serving 'r 'l ptr -> clears Project 'r ptr 'r -> Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> unit
+serve_one : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> String8 'b -> clears Out 'o ptr -> String8 static
+serve_over : clears Serving 'r 'l ptr -> unit
+call_make : u32 -> own Serving 's 'l ptr 's
+call_ask : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> String8 'b -> clears Out 'o ptr -> String8 static
+call_over : own Serving 'r 'l ptr -> unit

@@ -417,6 +417,9 @@ internal String8 no_ext(String8 path) {
     return e.size ? Str8Chop(path, e.size + 1) : path;
 }
 
+Slice(ProjHunks, ProjHunk);
+Slice(Paints, Paint);
+
 #include "project_frontends.c"
 
 #include "project_git.c"
@@ -620,8 +623,6 @@ u32 Code_FrontendCount(Project *p) {
     return p->cmd_count; /* of a project here; a source elsewhere reads its own way */
 }
 
-Slice(ProjHunks, ProjHunk);
-
 ProjHunk *Code_Hunks(Project *p, Arena *arena, String8 path, u32 *count) {
     *count = 0;
     u32 n = 0;
@@ -671,8 +672,6 @@ internal u32 get_varint(String8 *rest) {
     }
     return x;
 }
-
-Slice(Paints, Paint);
 
 /* the frontend's colour lines (any other record among them passed over), as packed bytes */
 internal String8 paints_pack(Arena *arena, String8 raw) {

@@ -21,14 +21,27 @@
 
 #define NONE NODE_NONE
 
+/* What a text is. A path in the project ("src/x.c"), and one on the disk ("/home/.../src/x.c"); what a node is called ("src/x.c#f").
+ * Each is made in a few places alone, where the text comes in: path_read, path_node, path_old, path_new, full_of */
 typedef struct {
-    String8 path, text;
+    String8 s;
+} Path;
+typedef struct {
+    String8 s;
+} Full;
+typedef struct {
+    String8 s;
+} Id;
+
+typedef struct {
+    Path path;
+    String8 text;
     b32 remove, is_dir;
 
     String8 expect; /* put, del: what must be there now for it to be done: a hash of its bytes, or `-` for nothing */
     u32 mode;       /* who may read, write and run the file written (0755); 0: as the file there has it, or the usual */
-    String8 from; /* the file it is written in the place of (moved, renamed): the folders made for it are as its are */
-    String8 to;   /* removed: the file written in its place */
+    Path from; /* the file it is written in the place of (moved, renamed): the folders made for it are as its are */
+    Path to;   /* removed: the file written in its place */
 
     /* what was there before, read just before writing: for the undo, and to put back if the writing fails */
     OS_Kind was;    /* OS_Kind_None: nothing was there */
@@ -40,6 +53,8 @@ typedef struct {
 
 Slice(ChangeSlice, Change);
 GrowingArray(Changes, ChangeSlice, Change);
+Slice(PathSlice, Path);
+GrowingArray(PathArray, PathSlice, Path);
 Slice(Str8Slice, String8);
 GrowingArray(Str8Array, Str8Slice, String8);
 Slice(NodeSlice, u32); /* nodes, by their numbers */
@@ -50,7 +65,7 @@ GrowingArray(NodeArray, NodeSlice, u32);
 typedef struct MadeDir MadeDir;
 struct MadeDir {
     MadeDir *next; /* the one made before it, never one inside it */
-    String8 full;
+    Full full;
     u32 closed; /* the mode it gets at the end; 0: it has it */
 };
 
@@ -61,7 +76,7 @@ typedef struct {
     Changes changes; /* the files the operation writes */
     MadeDir *made;   /* the last first */
     String8 error;
-    String8 now;  /* id of what the operation made or moved, to select */
+    Id now;       /* id of what the operation made or moved, to select */
     u32 rewrites; /* places where an import or a module's name was written again */
     /* files whose imports still say the old name of what was moved */
     Str8Array stale;
@@ -96,44 +111,98 @@ internal u32 file_of(Index *ix, u32 at) {
     return NONE;
 }
 
-/* a file's text as this edit sees it: changed already, or as on disk */
-internal String8 text_of(Edit *e, String8 path) {
-    for (u32 i = e->changes.count; i-- > 0;)
-        if (Str8Match(e->changes.v[i].path, path))
-            return e->changes.v[i].remove ? (String8){ 0 } : e->changes.v[i].text;
-    return Code_Text(e->p, path);
+internal b32 same_path(Path a, Path b) {
+    return Str8Match(a.s, b.s);
 }
 
-internal b32 change(Edit *e, String8 path, String8 text, b32 remove, b32 is_dir) {
+/* a path made here: one as the files lie before the edit, one where they are after it */
+#define CBELT_UNSAFE "here it is said which is which"
+internal Path path_old(String8 s) {
+    return (Path){ s };
+}
+internal Path path_new(String8 s) {
+    return (Path){ s };
+}
+#undef CBELT_UNSAFE
+
+/* a file or folder is called as its path */
+internal Path path_node(Node const *n) {
+    return (Path){ n->id };
+}
+internal Id id_node(Node const *n) {
+    return (Id){ n->id };
+}
+internal Id id_path(Path p) {
+    return (Id){ p.s };
+}
+
+/* the folder it is in; empty at the top */
+internal Path path_up(Path p) {
+    return (Path){ Str8PathDir(p.s) };
+}
+
+internal Full root_of(Edit *e) {
+    return (Full){ Code_Root(e->p) };
+}
+internal Full full_of(Arena *arena, Full root, Path p) {
+    return (Full){ Str8PathJoin(arena, root.s, p.s) };
+}
+
+/* what is asked of the disk takes a full path, and nothing else that is a text */
+internal OS_Stat disk_stat(Full f) {
+    return OS_StatPath(f.s);
+}
+internal b32 disk_write(Full f, String8 text) {
+    return OS_FileWrite(f.s, text);
+}
+internal b32 disk_remove(Full f) {
+    return OS_Remove(f.s);
+}
+internal b32 disk_dirs(Full f) {
+    return OS_MakeDirs(f.s);
+}
+internal b32 disk_mode(Full f, u32 mode) {
+    return OS_SetMode(f.s, mode);
+}
+
+/* a file's text as this edit sees it: changed already, or as on disk */
+internal String8 text_of(Edit *e, Path path) {
+    for (u32 i = e->changes.count; i-- > 0;)
+        if (same_path(e->changes.v[i].path, path))
+            return e->changes.v[i].remove ? (String8){ 0 } : e->changes.v[i].text;
+    return Code_Text(e->p, path.s);
+}
+
+internal b32 change(Edit *e, Path path, String8 text, b32 remove, b32 is_dir) {
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
-        if (Str8Match(c->path, path) && c->is_dir == is_dir) {
+        if (same_path(c->path, path) && c->is_dir == is_dir) {
             c->text = text;
             c->remove = remove;
             return b_true;
         }
     }
     ChangesPush(e->arena, &e->changes,
-                (Change){ .path = Str8Copy(e->arena, path), .text = text, .remove = remove, .is_dir = is_dir });
+                (Change){ .path = { Str8Copy(e->arena, path.s) }, .text = text, .remove = remove, .is_dir = is_dir });
     return b_true;
 }
 
 /* A file written in the place of another (moved, renamed): it may be read,
  * written and run by whom the other could. A script moved still runs. */
-internal b32 change_moved(Edit *e, String8 from, String8 to, String8 text) {
+internal b32 change_moved(Edit *e, Path from, Path to, String8 text) {
     if (!change(e, to, text, b_false, b_false))
         return b_false;
     ArenaTemp scratch = ScratchGet(&e->arena, 1);
-    OS_Stat was = OS_StatPath(Str8PathJoin(scratch.arena, Code_Root(e->p), from));
+    OS_Stat was = disk_stat(full_of(scratch.arena, root_of(e), from));
     ScratchRelease(scratch);
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
-        if (Str8Match(c->path, to) && !c->is_dir) {
+        if (same_path(c->path, to) && !c->is_dir) {
             c->mode = was.mode;
-            c->from = Str8Copy(e->arena, from);
+            c->from.s = Str8Copy(e->arena, from.s);
         }
-        if (Str8Match(c->path, from) && c->remove && !c->is_dir)
-            c->to = Str8Copy(e->arena, to);
+        if (same_path(c->path, from) && c->remove && !c->is_dir)
+            c->to.s = Str8Copy(e->arena, to.s);
     }
     return b_true;
 }
@@ -246,26 +315,31 @@ internal b32 good_path(String8 p) {
     return b_true;
 }
 
-internal b32 exists_on_disk(Edit *e, String8 path) {
+/* a path as somebody wrote it; empty if it is none inside the project */
+internal Path path_read(String8 said) {
+    return good_path(said) ? (Path){ said } : (Path){ 0 };
+}
+
+internal b32 exists_on_disk(Edit *e, Path path) {
     ArenaTemp scratch = ScratchGet(&e->arena, 1);
-    b32 yes = OS_StatPath(Str8PathJoin(scratch.arena, Code_Root(e->p), path)).kind != OS_Kind_None;
+    b32 yes = disk_stat(full_of(scratch.arena, root_of(e), path)).kind != OS_Kind_None;
     ScratchRelease(scratch);
     return yes;
 }
 
-internal u32 node_checked(Edit *e, String8 id, String8 hash) {
-    u32 at = Idx_Find(e->ix, id);
+internal u32 node_checked(Edit *e, Id id, String8 hash) {
+    u32 at = Idx_Find(e->ix, id.s);
     if (at == NONE) {
-        fail(e, "no node %.*s", id);
+        fail(e, "no node %.*s", id.s);
         return NONE;
     }
     /* a group is a box on the map, not something in the files */
     if (is_kind(node_of(e->ix, at), "group")) {
-        fail(e, "%.*s is a group: it is only on the map", id);
+        fail(e, "%.*s is a group: it is only on the map", id.s);
         return NONE;
     }
     if (hash.size && !Str8Match(hash, node_of(e->ix, at)->hash)) {
-        fail(e, "%.*s has changed since it was looked at", id);
+        fail(e, "%.*s has changed since it was looked at", id.s);
         return NONE;
     }
     return at;
@@ -273,26 +347,35 @@ internal u32 node_checked(Edit *e, String8 id, String8 hash) {
 
 /* ---- the operations ---- */
 
+/* where a path is once `from` is at `to` */
+internal Path moved_path(Edit *e, Path path, Path from, Path to) {
+    if (same_path(path, from))
+        return to;
+    if (path.s.size > from.s.size && Str8HasPrefix(path.s, from.s) && path.s.str[from.s.size] == '/')
+        return (Path){ Str8Cat2(e->arena, to.s, Str8Skip(path.s, from.s.size)) };
+    return (Path){ path.s }; /* it stays */
+}
+
 /* every file under a directory node (or the file itself), to another path prefix */
-internal b32 move_tree(Edit *e, u32 at, String8 from, String8 to) {
+internal b32 move_tree(Edit *e, u32 at, Path from, Path to) {
     Index *ix = e->ix;
     Node *n = node_of(ix, at);
     if (is_kind(n, "file")) {
-        String8 dest = Str8Cat2(e->arena, to, Str8Skip(n->id, from.size));
+        Path dest = moved_path(e, path_node(n), from, to);
         if (exists_on_disk(e, dest))
-            return fail(e, "%.*s is already there", dest);
+            return fail(e, "%.*s is already there", dest.s);
         ArenaTemp scratch = ScratchGet(&e->arena, 1);
         String8 text = n->line1 ? Code_Text(e->p, n->id)
-                                : OS_FileRead(e->arena, Str8PathJoin(scratch.arena, Code_Root(e->p), n->id));
+                                : OS_FileRead(e->arena, full_of(scratch.arena, root_of(e), path_node(n)).s);
         ScratchRelease(scratch);
-        return change(e, n->id, (String8){ 0 }, b_true, b_false) && change_moved(e, n->id, dest, text);
+        return change(e, path_node(n), (String8){ 0 }, b_true, b_false) && change_moved(e, path_node(n), dest, text);
     }
     if (!is_kind(n, "dir"))
         return b_true;
     for (u32 c = n->first_child; c != NONE; c = node_of(ix, c)->next_sibling)
         if (!move_tree(e, c, from, to))
             return b_false;
-    return change(e, n->id, (String8){ 0 }, b_true, b_true);
+    return change(e, path_node(n), (String8){ 0 }, b_true, b_true);
 }
 
 /* ---- imports follow a file that moves ---- */
@@ -340,14 +423,6 @@ internal String8 path_between(Arena *arena, String8 dir, String8 to) {
     if (out.size && out.str[out.size - 1] == '/')
         out = Str8Chop(out, 1);
     return out.size ? out : Str8Lit(".");
-}
-
-internal String8 moved_path(Edit *e, String8 path, String8 from, String8 to) {
-    if (Str8Match(path, from))
-        return to;
-    if (path.size > from.size && Str8HasPrefix(path, from) && path.str[from.size] == '/')
-        return Str8Cat2(e->arena, to, Str8Skip(path, from.size));
-    return path;
 }
 
 /* a file as an import may name it: 0 whole, 1 without its type, 2 by its directory */
@@ -448,11 +523,20 @@ internal String8 replace_words(Arena *arena, String8 text, String8 old, String8 
 
 /* a module that moved: the file it is in now, and its name before and after */
 typedef struct {
-    String8 file, old, fresh;
+    Path file;
+    String8 old, fresh;
 } Renamed;
 
 Slice(RenamedSlice, Renamed);
 GrowingArray(RenamedArray, RenamedSlice, Renamed);
+
+/* an import that names a file of the project (ProjImport), before the move */
+typedef struct {
+    Path from, to;
+    String8 target;
+    u32 line;
+} Import;
+Slice(Imports, Import);
 
 /* what fixing the imports of one move finds on its way */
 typedef struct {
@@ -463,9 +547,9 @@ typedef struct {
     RenamedArray aliased; /* .file, .old */
 } ImportFix;
 
-internal b32 renamed_has(ImportFix *fx, String8 file) {
+internal b32 renamed_has(ImportFix *fx, Path file) {
     for (u32 k = 0; k < fx->renamed.count; k++)
-        if (Str8Match(fx->renamed.v[k].file, file))
+        if (same_path(fx->renamed.v[k].file, file))
             return b_true;
     return b_false;
 }
@@ -513,22 +597,22 @@ internal b32 named_from_root(String8 stem, String8 tail) {
  * it). The imported file is tried in the forms an import may name it by
  * (stem_of); the import names it either from beside the importer, or from
  * a root. importer1 and imported1 are where the two files are afterwards */
-internal String8 import_fresh(Edit *e, ImportFix *fx, ProjImport *im, String8 importer1, String8 imported1,
-                              b32 imported_moved, b32 module) {
+internal String8 import_fresh(Edit *e, ImportFix *fx, Import *im, Path importer1, Path imported1, b32 imported_moved,
+                              b32 module) {
     String8 t = im->target;
-    String8 near = module ? (String8){ 0 } : Str8PathResolve(e->arena, path_dir(im->from), t);
+    String8 near = module ? (String8){ 0 } : Str8PathResolve(e->arena, path_dir(im->from.s), t);
     for (u32 form = 0; form < 3; form++) {
-        String8 stem = stem_of(im->to, form);
+        String8 stem = stem_of(im->to.s, form);
         if (!stem.size)
             continue;
         /* a file renamed away from speaking for its directory is named itself */
         u32 form1 = form;
-        if (form == 2 && !Str8Match(path_no_ext(Str8PathBase(im->to)), path_no_ext(Str8PathBase(imported1))))
+        if (form == 2 && !Str8Match(path_no_ext(Str8PathBase(im->to.s)), path_no_ext(Str8PathBase(imported1.s))))
             form1 = 1;
-        String8 stem1 = stem_of(imported1, form1);
+        String8 stem1 = stem_of(imported1.s, form1);
         if (near.size && Str8Match(near, stem)) {
             /* from beside the importer */
-            String8 fresh = path_between(e->arena, path_dir(importer1), stem1);
+            String8 fresh = path_between(e->arena, path_dir(importer1.s), stem1);
             b32 dot = t.str[0] == '.';
             if (dot && !Str8HasPrefix(fresh, Str8Lit("../")))
                 fresh = Str8Cat2(e->arena, Str8Lit("./"), fresh);
@@ -547,21 +631,21 @@ internal String8 import_fresh(Edit *e, ImportFix *fx, ProjImport *im, String8 im
     return (String8){ 0 };
 }
 
-internal b32 is_python(String8 path) {
-    String8 ext = Str8Skip(path, path_no_ext(path).size);
+internal b32 is_python(Path path) {
+    String8 ext = Str8Skip(path.s, path_no_ext(path.s).size);
     return Str8Match(ext, Str8Lit(".py")) || Str8Match(ext, Str8Lit(".pyi"));
 }
 
 /* Can a file of the importer's language name the module at this path, without its type (my-util: not in Python)? Where that isn't plain, yes: some
  * languages take any name (Lua's require "my-util"), some have a way to quote one */
-internal b32 name_importable(String8 importer, String8 path) {
+internal b32 name_importable(Path importer, String8 path) {
     static char const *const python_words[] = {
         "False", "None",     "True",  "and",    "as",   "assert", "async",  "await",    "break",
         "class", "continue", "def",   "del",    "elif", "else",   "except", "finally",  "for",
         "from",  "global",   "if",    "import", "in",   "is",     "lambda", "nonlocal", "not",
         "or",    "pass",     "raise", "return", "try",  "while",  "with",   "yield",
     };
-    String8 ext = Str8Skip(importer, path_no_ext(importer).size);
+    String8 ext = Str8Skip(importer.s, path_no_ext(importer.s).size);
     b32 python = is_python(importer);
     b32 haskell = Str8Match(ext, Str8Lit(".hs")) || Str8Match(ext, Str8Lit(".lhs"));
     if (!python && !haskell && !Str8Match(ext, Str8Lit(".java")))
@@ -582,13 +666,13 @@ internal b32 name_importable(String8 importer, String8 path) {
 }
 
 /* an import in `file` still says the old name; `unimportable`: the new one, if that is why */
-internal void stale_add(Edit *e, String8 file, String8 unimportable) {
+internal void stale_add(Edit *e, Path file, String8 unimportable) {
     if (unimportable.size)
         e->unimportable = unimportable;
     for (u32 k = 0; k < e->stale.count; k++)
-        if (Str8Match(e->stale.v[k], file))
+        if (Str8Match(e->stale.v[k], file.s))
             return;
-    Str8ArrayPush(e->arena, &e->stale, file);
+    Str8ArrayPush(e->arena, &e->stale, file.s);
 }
 
 /* does the line say `name`, whole, whatever dots stand beside it (.util, pkg.util)? */
@@ -604,19 +688,19 @@ internal b32 says_name(String8 line, String8 name) {
 
 /* An import that isn't rewritten, though the file it means has gone from under it: in Python one of a name out of a
  * package (from pkg import util), or any whose name can't be written now */
-internal void stale_if_python(Edit *e, ProjImport *im, String8 line, String8 from, String8 to) {
+internal void stale_if_python(Edit *e, Import *im, String8 line, Path from, Path to) {
     if (!is_python(im->from))
         return;
-    String8 name = path_no_ext(Str8PathBase(from));
+    String8 name = path_no_ext(Str8PathBase(from.s));
     /* what is new in its path: a folder it is in now may be what can't be named */
     usize same = 0;
-    for (usize i = 0; i < from.size && i < to.size && from.str[i] == to.str[i]; i++)
-        if (to.str[i] == '/')
+    for (usize i = 0; i < from.s.size && i < to.s.size && from.s.str[i] == to.s.str[i]; i++)
+        if (to.s.str[i] == '/')
             same = i + 1;
-    String8 fresh = path_no_ext(Str8Skip(to, same));
-    b32 its_package = Str8Match(path_no_ext(Str8PathBase(im->to)), Str8Lit("__init__")) &&
-                      Str8Match(path_dir(im->to), path_dir(from));
-    b32 it = Str8Match(im->to, from) || Str8HasPrefix(im->to, Str8Cat2(e->arena, from, Str8Lit("/")));
+    String8 fresh = path_no_ext(Str8Skip(to.s, same));
+    b32 its_package = Str8Match(path_no_ext(Str8PathBase(im->to.s)), Str8Lit("__init__")) &&
+                      Str8Match(path_dir(im->to.s), path_dir(from.s));
+    b32 it = same_path(im->to, from) || Str8HasPrefix(im->to.s, Str8Cat2(e->arena, from.s, Str8Lit("/")));
     line = Str8Prefix(line, Min(line.size, Str8FindByte(line, '#')));
     while (its_package && line.size && !Str8HasPrefix(line, Str8Lit("import")))
         line = Str8Skip(line, 1); /* what comes out of it, not where from */
@@ -626,14 +710,14 @@ internal void stale_if_python(Edit *e, ProjImport *im, String8 line, String8 fro
 }
 
 /* a file as Python imports it: a package goes by its folder */
-internal String8 python_stem(String8 path) {
-    String8 stem = path_no_ext(path);
+internal String8 python_stem(Path path) {
+    String8 stem = path_no_ext(path.s);
     return Str8Match(Str8PathBase(stem), Str8Lit("__init__")) ? path_dir(stem) : stem;
 }
 
 /* where a relative import leads, written in `file`: a dot (here /) is its folder, each further one the folder above */
-internal String8 relative_stem(Edit *e, String8 target, String8 file) {
-    String8 base = path_dir(file);
+internal String8 relative_stem(Edit *e, String8 target, Path file) {
+    String8 base = path_dir(file.s);
     usize dots = 0;
     for (; dots < target.size && target.str[dots] == '/'; dots++)
         base = dots ? path_dir(base) : base;
@@ -643,13 +727,13 @@ internal String8 relative_stem(Edit *e, String8 target, String8 file) {
 
 /* A relative import of Python (from .util import f, from ..core.types import T) once the move is made, as im->target
  * is: dots as slashes. As it was, if it still leads there; empty if it is not known to have led there, or none can */
-internal String8 relative_fresh(Edit *e, ProjImport *im, String8 importer1, String8 imported1) {
+internal String8 relative_fresh(Edit *e, Import *im, Path importer1, Path imported1) {
     String8 stem = python_stem(imported1), dots = Str8Lit("/");
     if (!Str8Match(relative_stem(e, im->target, im->from), python_stem(im->to)))
         return (String8){ 0 };
     if (Str8Match(relative_stem(e, im->target, importer1), stem))
         return im->target;
-    for (String8 base = path_dir(importer1); base.size; base = path_dir(base)) {
+    for (String8 base = path_dir(importer1.s); base.size; base = path_dir(base)) {
         if (Str8Match(stem, base))
             return dots;
         if (stem.size > base.size && Str8HasPrefix(stem, base) && stem.str[base.size] == '/')
@@ -815,15 +899,15 @@ internal b32 py_gives(String8 text, String8 name) {
 
 /* from pkg import util, and pkg/util.py is somewhere else or called something else. What can't be written on that one
  * line is left, and said */
-internal b32 fix_from_package(Edit *e, ImportFix *fx, ProjImport *im, String8 file, String8 from, String8 to) {
-    u32 at_node = Idx_Find(e->ix, from);
+internal b32 fix_from_package(Edit *e, ImportFix *fx, Import *im, Path file, Path from, Path to) {
+    u32 at_node = Idx_Find(e->ix, from.s);
     b32 dir = at_node != NONE && is_kind(node_of(e->ix, at_node), "dir");
-    String8 name = Str8PathBase(from), name1 = Str8PathBase(to);
+    String8 name = Str8PathBase(from.s), name1 = Str8PathBase(to.s);
     if (!dir) {
         name = path_no_ext(name);
         name1 = path_no_ext(name1);
     }
-    if (!is_python(im->from) || !Str8Match(path_dir(im->to), path_dir(from)))
+    if (!is_python(im->from) || !Str8Match(path_dir(im->to.s), path_dir(from.s)))
         return b_true;
     String8 text = text_of(e, file);
     Lines l = lines_of(e->arena, text);
@@ -835,22 +919,23 @@ internal b32 fix_from_package(Edit *e, ImportFix *fx, ProjImport *im, String8 fi
         return b_true;
 
     /* one that the package makes itself, or imports: there it was mended, and here it holds */
-    b32 own = Str8Match(im->to, im->from);
+    b32 own = same_path(im->to, im->from);
     b32 can = name_importable(im->from, name1);
     if (can && !own && py_import_gives(text_of(e, im->to), name))
         return b_true;
 
-    String8 package = Str8Substr(text, f.pack0, f.pack1), dir1 = path_dir(to);
-    b32 to_root = !dir1.size && path_dir(from).size && f.count == 1 && !f.brackets;
+    String8 package = Str8Substr(text, f.pack0, f.pack1), dir1 = path_dir(to.s);
+    b32 to_root = !dir1.size && path_dir(from.s).size && f.count == 1 && !f.brackets;
     if (can && to_root) { /* out of any package: import util */
         String8 whole = Str8Cat2(e->arena, Str8Lit("import "), py_as(e, name1, f.called));
         e->rewrites++;
         return change(e, file, Str8Cat3(e->arena, Str8Prefix(text, f.from0), whole, Str8Skip(text, f.name1)), b_false,
                       b_false);
     }
-    if (!Str8Match(dir1, path_dir(from))) {
+    if (!Str8Match(dir1, path_dir(from.s))) {
         /* another package: the line can say so if that is all it imports */
-        String8 init1 = Str8Cat2(e->arena, dir1, Str8Lit("/__init__.py")), fresh = { 0 };
+        Path init1 = { Str8Cat2(e->arena, dir1, Str8Lit("/__init__.py")) };
+        String8 fresh = { 0 };
         if (dir1.size && f.count == 1)
             fresh = im->target.str[0] == '/' ? relative_fresh(e, im, file, init1)
                                              : import_fresh(e, fx, im, file, init1, b_true, b_true);
@@ -862,7 +947,7 @@ internal b32 fix_from_package(Edit *e, ImportFix *fx, ProjImport *im, String8 fi
     }
     if (!can || (!own && py_gives(text_of(e, im->to), name))) {
         String8 whole =
-            !dir1.size || Str8Match(dir1, path_dir(from)) ? name1 : Str8Cat3(e->arena, dir1, Str8Lit("/"), name1);
+            !dir1.size || Str8Match(dir1, path_dir(from.s)) ? name1 : Str8Cat3(e->arena, dir1, Str8Lit("/"), name1);
         stale_add(e, file, name_importable(im->from, whole) ? (String8){ 0 } : dotted(e->arena, whole));
         return b_true;
     }
@@ -875,13 +960,14 @@ internal b32 fix_from_package(Edit *e, ImportFix *fx, ProjImport *im, String8 fi
 }
 
 /* one import, rewritten in its file if the move changes what it should say. False if the file could not be changed */
-internal b32 fix_one_import(Edit *e, ImportFix *fx, ProjImport *im, String8 from, String8 to) {
-    String8 importer1 = moved_path(e, im->from, from, to);
-    String8 imported1 = moved_path(e, im->to, from, to);
-    b32 importer_moved = importer1.str != im->from.str;
-    b32 imported_moved = imported1.str != im->to.str;
+internal b32 fix_one_import(Edit *e, ImportFix *fx, Import *im, Path from, Path to) {
+    Path importer1 = moved_path(e, im->from, from, to);
+    Path imported1 = moved_path(e, im->to, from, to);
+    b32 importer_moved = importer1.s.str != im->from.s.str;
+    b32 imported_moved = imported1.s.str != im->to.s.str;
     String8 t = im->target;
-    b32 package = Str8Match(path_no_ext(Str8PathBase(im->to)), Str8Lit("__init__")); /* what is in it may have moved */
+    b32 package =
+        Str8Match(path_no_ext(Str8PathBase(im->to.s)), Str8Lit("__init__")); /* what is in it may have moved */
     if ((!importer_moved && !imported_moved && !package) || !t.size)
         return b_true;
 
@@ -944,7 +1030,7 @@ internal b32 fix_one_import(Edit *e, ImportFix *fx, ProjImport *im, String8 from
  * imports showed, or else the one it calls itself by (its text has its
  * path from there, with dots). stem and stem1: its path without its type,
  * before and after; file1: where its text is now */
-internal b32 module_root(Edit *e, ImportFix *fx, String8 stem, String8 stem1, String8 file1, String8 *root) {
+internal b32 module_root(Edit *e, ImportFix *fx, String8 stem, String8 stem1, Path file1, String8 *root) {
     for (u32 k = 0; k < fx->roots.count; k++)
         if (Str8HasPrefix(stem, fx->roots.v[k]) && Str8HasPrefix(stem1, fx->roots.v[k])) {
             *root = fx->roots.v[k];
@@ -966,16 +1052,16 @@ internal b32 module_root(Edit *e, ImportFix *fx, String8 stem, String8 stem1, St
 }
 
 /* a module that moved and that nothing imports has a name too */
-internal void rename_unimported(Edit *e, ImportFix *fx, String8 from, String8 to) {
+internal void rename_unimported(Edit *e, ImportFix *fx, Path from, Path to) {
     for (u32 i = 0; i < e->ix->node_count; i++) {
         Node *n = node_of(e->ix, i);
         if (!is_kind(n, "file") || !n->line1)
             continue;
-        String8 file1 = moved_path(e, n->id, from, to);
-        if (file1.str == n->id.str || renamed_has(fx, file1))
+        Path file1 = moved_path(e, path_node(n), from, to);
+        if (file1.s.str == n->id.str || renamed_has(fx, file1))
             continue;
         String8 stem = path_no_ext(n->id);
-        String8 stem1 = path_no_ext(file1);
+        String8 stem1 = path_no_ext(file1.s);
         String8 root = { 0 };
         if (!module_root(e, fx, stem, stem1, file1, &root))
             continue;
@@ -1013,7 +1099,7 @@ internal String8 all_modules(Edit *e) {
 /* Every other file that writes a renamed module's name out whole is told
  * it: a list of modules to build (a .cabal file), a comment. Only a name
  * with a dot in it: a bare word could be anything. */
-internal b32 rename_everywhere(Edit *e, ImportFix *fx, String8 modules, String8 from, String8 to) {
+internal b32 rename_everywhere(Edit *e, ImportFix *fx, String8 modules, Path from, Path to) {
     b32 any = b_false;
     for (u32 k = 0; k < fx->renamed.count && !any; k++)
         any = Str8FindByte(fx->renamed.v[k].old, '.') != STR8_NOT_FOUND;
@@ -1024,7 +1110,7 @@ internal b32 rename_everywhere(Edit *e, ImportFix *fx, String8 modules, String8 
         Node *n = node_of(ix, i);
         if (!is_kind(n, "file") || !n->line1)
             continue;
-        String8 path = moved_path(e, n->id, from, to);
+        Path path = moved_path(e, path_node(n), from, to);
         String8 text = text_of(e, path);
         if (!text.size || text.size > MB(1))
             continue;
@@ -1036,7 +1122,7 @@ internal b32 rename_everywhere(Edit *e, ImportFix *fx, String8 modules, String8 
             b32 under_old = b_false; /* import lib as pkg: there pkg.util is still what it was */
             for (u32 q = 0; q < fx->aliased.count && !under_old; q++) {
                 Renamed *a = &fx->aliased.v[q];
-                under_old = Str8Match(a->file, path) && Str8HasPrefix(r->old, a->old) && r->old.size > a->old.size &&
+                under_old = same_path(a->file, path) && Str8HasPrefix(r->old, a->old) && r->old.size > a->old.size &&
                             r->old.str[a->old.size] == '.';
             }
             if (under_old)
@@ -1057,26 +1143,28 @@ internal b32 rename_everywhere(Edit *e, ImportFix *fx, String8 modules, String8 
 
 /* A package that imports out of itself (from . import util, in pkg/__init__.py): no import of another file, so not
  * among those */
-internal b32 fix_own_package(Edit *e, ImportFix *fx, String8 from, String8 to) {
-    String8 dir = path_dir(from);
-    String8 init = dir.size ? Str8Cat2(e->arena, dir, Str8Lit("/__init__.py")) : Str8Lit("__init__.py");
-    if (Idx_Find(e->ix, init) == NONE)
+internal b32 fix_own_package(Edit *e, ImportFix *fx, Path from, Path to) {
+    String8 dir = path_dir(from.s);
+    Path init = path_old(dir.size ? Str8Cat2(e->arena, dir, Str8Lit("/__init__.py")) : Str8Lit("__init__.py"));
+    if (Idx_Find(e->ix, init.s) == NONE)
         return b_true;
     u32 count = lines_of(e->arena, text_of(e, init)).count;
     for (u32 line = 1; line <= count; line++) {
-        ProjImport own = { .from = init, .to = init, .target = Str8Lit("/"), .line = line };
-        if (!fix_from_package(e, fx, &own, init, from, to))
+        Import own = { .from = init, .to = init, .target = Str8Lit("/"), .line = line };
+        if (!fix_from_package(e, fx, &own, moved_path(e, init, from, to), from, to))
             return b_false;
     }
     return b_true;
 }
 
-Slice(Imports, ProjImport);
 #define CBELT_UNSAFE "as many as it says there are"
 internal Imports imports_of(Edit *e) {
     u32 count = 0;
     ProjImport *imps = Code_Imports(e->p, e->arena, &count);
-    return (Imports){ .count = count, .v = imps };
+    Imports all = ImportsMake(e->arena, count);
+    for (u32 i = 0; i < count; i++)
+        all.v[i] = (Import){ path_old(imps[i].from), path_old(imps[i].to), imps[i].target, imps[i].line };
+    return all;
 }
 #undef CBELT_UNSAFE
 
@@ -1089,7 +1177,7 @@ internal Imports imports_of(Edit *e) {
  *   a module name       App.Types, pkg.util: always from a root. The file
  *                       that moved is told its own new name too
  *                       (module App.Types where). */
-internal b32 fix_imports(Edit *e, String8 from, String8 to) {
+internal b32 fix_imports(Edit *e, Path from, Path to) {
     Imports imps = imports_of(e);
     ImportFix fx = { 0 };
 
@@ -1119,11 +1207,11 @@ internal b32 remove_tree(Edit *e, u32 at) {
     Index *ix = e->ix;
     Node *n = node_of(ix, at);
     if (is_kind(n, "file"))
-        return change(e, n->id, (String8){ 0 }, b_true, b_false);
+        return change(e, path_node(n), (String8){ 0 }, b_true, b_false);
     for (u32 c = n->first_child; c != NONE; c = node_of(ix, c)->next_sibling)
         if (!remove_tree(e, c))
             return b_false;
-    return change(e, n->id, (String8){ 0 }, b_true, b_true);
+    return change(e, path_node(n), (String8){ 0 }, b_true, b_true);
 }
 
 /* the parent of a node, looking through the groups it is shown in */
@@ -1163,66 +1251,81 @@ internal u32 landing_line(Edit *e, u32 container, u32 after, Lines *l) {
     return c->line1 > c->line0 ? c->line1 - 1 : c->line1;
 }
 
-internal b32 op_move(Edit *e, String8 id, String8 hash, String8 to_id, String8 after_id) {
+/* the node something is put into: for a group, what the group is in */
+#define CBELT_UNSAFE "here it is said which node is which"
+internal u32 into_find(Edit *e, Id id) {
+    u32 to = Idx_Find(e->ix, id.s);
+    while (to != NONE && is_kind(node_of(e->ix, to), "group") && node_of(e->ix, to)->parent != NONE)
+        to = node_of(e->ix, to)->parent;
+    return to;
+}
+
+/* the node after which it goes, directly in `to`; NONE if none is said. False if there is no such */
+internal b32 after_find(Edit *e, Id id, u32 to, u32 *after) {
+    *after = NONE;
+    if (!id.s.size)
+        return b_true;
+    *after = Idx_Find(e->ix, id.s);
+    if (*after == NONE || real_parent_of(e->ix, *after) != to)
+        return fail(e, "%.*s is not directly inside the target", id.s);
+    return b_true;
+}
+#undef CBELT_UNSAFE
+
+internal b32 op_move(Edit *e, Id id, String8 hash, Id to_id, Id after_id) {
     Index *ix = e->ix;
     u32 at = node_checked(e, id, hash);
     if (at == NONE)
         return b_false;
-    u32 to = Idx_Find(ix, to_id);
+    u32 to = into_find(e, to_id);
     if (to == NONE)
-        return fail(e, "no node %.*s to move into", to_id);
-    /* into a group means into what the group is in */
-    while (is_kind(node_of(ix, to), "group") && node_of(ix, to)->parent != NONE) {
-        to = node_of(ix, to)->parent;
-        to_id = node_of(ix, to)->id;
-    }
+        return fail(e, "no node %.*s to move into", to_id.s);
+    to_id = id_node(node_of(ix, to));
     Node *n = node_of(ix, at), *t = node_of(ix, to);
     for (u32 a = to; a != NONE; a = node_of(ix, a)->parent)
         if (a == at)
-            return fail(e, "%.*s cannot move into itself", id);
+            return fail(e, "%.*s cannot move into itself", id.s);
 
     if (is_kind(n, "file") || is_kind(n, "dir")) {
         if (!is_kind(t, "dir"))
-            return fail(e, "%.*s is not a directory", to_id);
+            return fail(e, "%.*s is not a directory", to_id.s);
         if (real_parent_of(ix, at) == to)
-            return fail(e, "%.*s is already there", id);
+            return fail(e, "%.*s is already there", id.s);
         if (n->parent == NONE)
             return fail(e, "the project itself cannot be moved%.*s", Str8Lit(""));
-        String8 dest = Str8Match(to_id, Str8Lit(".")) ? n->name : Str8Cat3(e->arena, to_id, Str8Lit("/"), n->name);
+        Path dest =
+            path_new(Str8Match(to_id.s, Str8Lit(".")) ? n->name : Str8Cat3(e->arena, to_id.s, Str8Lit("/"), n->name));
         if (exists_on_disk(e, dest))
-            return fail(e, "%.*s is already there", dest);
-        e->now = dest;
-        return move_tree(e, at, n->id, dest) && fix_imports(e, n->id, dest);
+            return fail(e, "%.*s is already there", dest.s);
+        e->now = id_path(dest);
+        return move_tree(e, at, path_node(n), dest) && fix_imports(e, path_node(n), dest);
     }
 
     /* lines of one file into a file, or into a definition */
     u32 src_file = file_of(ix, at), dst_file = file_of(ix, to);
     if (src_file == NONE)
-        return fail(e, "%.*s is not in a file", id);
+        return fail(e, "%.*s is not in a file", id.s);
     if (dst_file == NONE)
-        return fail(e, "%.*s is not a file or inside one", to_id);
-    u32 after = NONE;
-    if (after_id.size) {
-        after = Idx_Find(ix, after_id);
-        if (after == NONE || real_parent_of(ix, after) != to)
-            return fail(e, "%.*s is not directly inside the target", after_id);
-        if (after == at)
-            return fail(e, "%.*s cannot go after itself", id);
-    }
-    String8 src_path = node_of(ix, src_file)->id, dst_path = node_of(ix, dst_file)->id;
+        return fail(e, "%.*s is not a file or inside one", to_id.s);
+    u32 after;
+    if (!after_find(e, after_id, to, &after))
+        return b_false;
+    if (after == at)
+        return fail(e, "%.*s cannot go after itself", id.s);
+    Path src_path = path_node(node_of(ix, src_file)), dst_path = path_node(node_of(ix, dst_file));
     String8 src_text = text_of(e, src_path);
     Lines sl = lines_of(e->arena, src_text);
     String8 piece = Str8Copy(e->arena, lines_get(&sl, n->line0, n->line1));
     String8 own = n->name.size ? n->name : Str8Cat2(e->arena, Str8Lit("@"), n->kind);
-    e->now = to == dst_file ? Str8F(e->arena, "%.*s#%.*s", Str8Expand(dst_path), Str8Expand(own))
-                            : Str8F(e->arena, "%.*s.%.*s", Str8Expand(to_id), Str8Expand(own));
+    e->now.s = to == dst_file ? Str8F(e->arena, "%.*s#%.*s", Str8Expand(dst_path.s), Str8Expand(own))
+                              : Str8F(e->arena, "%.*s.%.*s", Str8Expand(to_id.s), Str8Expand(own));
     if (src_file == dst_file) {
         Lines dl = sl;
         u32 land = landing_line(e, to, after, &dl);
         if (land >= n->line0 && land < n->line1)
-            return fail(e, "%.*s cannot move into itself", id);
+            return fail(e, "%.*s cannot move into itself", id.s);
         if (land == n->line1 || land + 1 == n->line0)
-            return fail(e, "%.*s is already there", id);
+            return fail(e, "%.*s is already there", id.s);
         String8 cut = cut_lines(e->arena, src_text, n->line0, n->line1);
         /* where the landing line is once the lines above it are gone */
         u32 removed = sl.count - lines_of(e->arena, cut).count;
@@ -1237,7 +1340,7 @@ internal b32 op_move(Edit *e, String8 id, String8 hash, String8 to_id, String8 a
            change(e, dst_path, paste_lines(e->arena, dst_text, land, piece), b_false, b_false);
 }
 
-internal b32 op_remove(Edit *e, String8 id, String8 hash) {
+internal b32 op_remove(Edit *e, Id id, String8 hash) {
     Index *ix = e->ix;
     u32 at = node_checked(e, id, hash);
     if (at == NONE)
@@ -1249,23 +1352,23 @@ internal b32 op_remove(Edit *e, String8 id, String8 hash) {
         return remove_tree(e, at);
     u32 f = file_of(ix, at);
     if (f == NONE)
-        return fail(e, "%.*s is not in a file", id);
-    String8 path = node_of(ix, f)->id;
+        return fail(e, "%.*s is not in a file", id.s);
+    Path path = path_node(node_of(ix, f));
     return change(e, path, cut_lines(e->arena, text_of(e, path), n->line0, n->line1), b_false, b_false);
 }
 
-internal b32 op_write(Edit *e, String8 id, String8 hash, String8 text) {
+internal b32 op_write(Edit *e, Id id, String8 hash, String8 text) {
     Index *ix = e->ix;
     u32 at = node_checked(e, id, hash);
     if (at == NONE)
         return b_false;
     Node *n = node_of(ix, at);
     if (is_kind(n, "dir"))
-        return fail(e, "%.*s is a directory", id);
+        return fail(e, "%.*s is a directory", id.s);
     u32 f = file_of(ix, at);
     if (f == NONE)
-        return fail(e, "%.*s is not in a file", id);
-    String8 path = node_of(ix, f)->id;
+        return fail(e, "%.*s is not in a file", id.s);
+    Path path = path_node(node_of(ix, f));
     e->now = id;
     if (at == f)
         return change(e, path, text, b_false, b_false);
@@ -1276,25 +1379,21 @@ internal b32 op_write(Edit *e, String8 id, String8 hash, String8 text) {
     return change(e, path, out, b_false, b_false);
 }
 
-internal b32 op_insert(Edit *e, String8 to_id, String8 after_id, String8 text) {
+internal b32 op_insert(Edit *e, Id to_id, Id after_id, String8 text) {
     Index *ix = e->ix;
-    u32 to = Idx_Find(ix, to_id);
+    u32 to = into_find(e, to_id);
     if (to == NONE)
-        return fail(e, "no node %.*s to insert into", to_id);
-    while (is_kind(node_of(ix, to), "group") && node_of(ix, to)->parent != NONE)
-        to = node_of(ix, to)->parent;
+        return fail(e, "no node %.*s to insert into", to_id.s);
     u32 f = file_of(ix, to);
     if (f == NONE)
-        return fail(e, "%.*s is not a file or inside one", to_id);
-    u32 after = NONE;
-    if (after_id.size) {
-        after = Idx_Find(ix, after_id);
-        if (after == NONE || real_parent_of(ix, after) != to)
-            return fail(e, "%.*s is not directly inside the target", after_id);
-    }
-    String8 path = node_of(ix, f)->id, old = text_of(e, path);
+        return fail(e, "%.*s is not a file or inside one", to_id.s);
+    u32 after;
+    if (!after_find(e, after_id, to, &after))
+        return b_false;
+    Path path = path_node(node_of(ix, f));
+    String8 old = text_of(e, path);
     Lines l = lines_of(e->arena, old);
-    e->now = path;
+    e->now = id_path(path);
     return change(e, path, paste_lines(e->arena, old, landing_line(e, to, after, &l), text), b_false, b_false);
 }
 
@@ -1317,7 +1416,7 @@ internal b32 name_char(u8 c) {
            c >= 0x80;
 }
 
-internal b32 op_rename(Edit *e, String8 id, String8 hash, String8 name) {
+internal b32 op_rename(Edit *e, Id id, String8 hash, String8 name) {
     Index *ix = e->ix;
     u32 at = node_checked(e, id, hash);
     if (at == NONE)
@@ -1338,20 +1437,20 @@ internal b32 op_rename(Edit *e, String8 id, String8 hash, String8 name) {
     if (on_disk) {
         if (n->parent == NONE)
             return fail(e, "the project itself cannot be renamed%.*s", Str8Lit(""));
-        String8 up = Str8PathDir(n->id);
-        String8 dest = up.size ? Str8Cat3(e->arena, up, Str8Lit("/"), name) : name;
-        if (!good_path(dest))
+        String8 up = path_up(path_node(n)).s;
+        Path dest = path_read(up.size ? Str8Cat3(e->arena, up, Str8Lit("/"), name) : name);
+        if (!dest.s.size)
             return fail(e, "%.*s is not a name", name);
         if (exists_on_disk(e, dest))
-            return fail(e, "%.*s is already there", dest);
-        e->now = dest;
-        return move_tree(e, at, n->id, dest) && fix_imports(e, n->id, dest);
+            return fail(e, "%.*s is already there", dest.s);
+        e->now = id_path(dest);
+        return move_tree(e, at, path_node(n), dest) && fix_imports(e, path_node(n), dest);
     }
 
     /* every place the name is written and was matched to this node */
     String8 old = n->name;
     if (!old.size)
-        return fail(e, "%.*s has no name", id);
+        return fail(e, "%.*s has no name", id.s);
     NodeArray files = { 0 };
     for (u32 i = 0; i < ix->ref_count; i++) {
         Ref *r = ref_of(ix, i);
@@ -1378,7 +1477,8 @@ internal b32 op_rename(Edit *e, String8 id, String8 hash, String8 name) {
                 at_definition = b_true;
         }
         SiteSliceSort(SitesView(sites), cmp_site);
-        String8 path = node_of(ix, files.v[k])->id, text = text_of(e, path);
+        Path path = path_node(node_of(ix, files.v[k]));
+        String8 text = text_of(e, path);
         for (u32 s = 0; s < sites.count; s++) {
             if (s && sites.v[s].line == sites.v[s - 1].line && sites.v[s].col == sites.v[s - 1].col)
                 continue;
@@ -1398,16 +1498,17 @@ internal b32 op_rename(Edit *e, String8 id, String8 hash, String8 name) {
     if (!at_definition)
         return fail(e, "the frontend did not say where %.*s is defined", old);
     /* the id it will have: the old one with its last name replaced */
-    e->now = Str8Cat2(e->arena, Str8Chop(n->id, old.size), name);
+    e->now.s = Str8Cat2(e->arena, Str8Chop(n->id, old.size), name);
     return b_true;
 }
 
-internal b32 op_new(Edit *e, String8 what, String8 path, String8 text) {
-    if (!good_path(path))
-        return fail(e, "%.*s is not a path inside the project", path);
+internal b32 op_new(Edit *e, String8 what, String8 said, String8 text) {
+    Path path = path_read(said);
+    if (!path.s.size)
+        return fail(e, "%.*s is not a path inside the project", said);
     if (exists_on_disk(e, path))
-        return fail(e, "%.*s is already there", path);
-    e->now = path;
+        return fail(e, "%.*s is already there", path.s);
+    e->now = id_path(path);
     if (Str8Match(what, Str8Lit("dir")))
         return change(e, path, (String8){ 0 }, b_false, b_true);
     return change(e, path, text, b_false, b_false);
@@ -1415,10 +1516,10 @@ internal b32 op_new(Edit *e, String8 what, String8 path, String8 text) {
 
 /* ---- applying ---- */
 
-internal void emit(Out *o, char const *op, String8 a, String8 b, b32 has_b) {
+internal void emit(Out *o, char const *op, Path a, String8 b, b32 has_b) {
     OutStr(o, literal(op));
     OutStr(o, Str8Lit("\t"));
-    OutField(o, a);
+    OutField(o, a.s);
     if (has_b) {
         OutStr(o, Str8Lit("\t"));
         OutField(o, b);
@@ -1439,9 +1540,9 @@ internal String8 left_there(Edit *e, Change *c) {
 /* put PATH TEXT MODE NOW [OTHER]: a file as it was, with who may read, write and
  * run it (octal, the nine bits), if what is there is still NOW. OTHER: the file in whose
  * place it comes back, if that was moved: whoever may read, write and run that by then */
-internal void emit_put(Out *o, String8 path, String8 text, u32 mode, String8 now, String8 other) {
+internal void emit_put(Out *o, Path path, String8 text, u32 mode, String8 now, Path other) {
     OutStr(o, Str8Lit("put\t"));
-    OutField(o, path);
+    OutField(o, path.s);
     OutStr(o, Str8Lit("\t"));
     OutField(o, text);
     OutStr(o, Str8Lit("\t"));
@@ -1449,17 +1550,17 @@ internal void emit_put(Out *o, String8 path, String8 text, u32 mode, String8 now
         OutF(o, "%o", mode & 0777);
     OutStr(o, Str8Lit("\t"));
     OutField(o, now);
-    if (other.size) {
+    if (other.s.size) {
         OutStr(o, Str8Lit("\t"));
-        OutField(o, other);
+        OutField(o, other.s);
     }
     OutStr(o, Str8Lit("\n"));
 }
 
 /* op A B [OTHER] */
-internal void emit_other(Out *o, char const *op, String8 a, String8 b, String8 other) {
-    String8 fields[] = { literal(op), a, b, other };
-    for (u32 i = 0; i < (other.size ? 4u : 3u); i++) {
+internal void emit_other(Out *o, char const *op, Path a, String8 b, Path other) {
+    String8 fields[] = { literal(op), a.s, b, other.s };
+    for (u32 i = 0; i < (other.s.size ? 4u : 3u); i++) {
         if (i)
             OutStr(o, Str8Lit("\t"));
         OutField(o, fields[i]);
@@ -1481,7 +1582,7 @@ internal u32 mode_read(String8 field, u32 may) {
 
 /* A directory an operation may take away (one it removes, or whose last file goes), and who might enter it */
 typedef struct {
-    String8 path;
+    Path path;
     u32 mode;
 } DirWas;
 
@@ -1490,27 +1591,27 @@ GrowingArray(DirsWasArray, DirsWas, DirWas);
 
 internal int cmp_dir_was(void const *a, void const *b) {
     DirWas const *x = a, *y = b;
-    return Str8Cmp(x->path, y->path);
+    return Str8Cmp(x->path.s, y->path.s);
 }
 
 /* those there are before the writing, each once, a directory before what is in it */
-internal DirsWas dirs_before(Edit *e, String8 root) {
+internal DirsWas dirs_before(Edit *e, Full root) {
     DirsWasArray dirs = { 0 };
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
         if (!c->remove)
             continue;
-        for (String8 up = c->is_dir ? c->path : Str8PathDir(c->path); up.size; up = Str8PathDir(up))
+        for (Path up = c->is_dir ? c->path : path_up(c->path); up.s.size; up = path_up(up))
             DirsWasArrayPush(e->arena, &dirs, (DirWas){ .path = up });
     }
     DirsWasSort(DirsWasArrayView(dirs), cmp_dir_was);
 
     u32 kept = 0;
     for (u32 i = 0; i < dirs.count; i++) {
-        String8 path = dirs.v[i].path;
-        if (kept && Str8Match(dirs.v[kept - 1].path, path))
+        Path path = dirs.v[i].path;
+        if (kept && same_path(dirs.v[kept - 1].path, path))
             continue;
-        OS_Stat st = OS_StatPath(Str8PathJoin(e->arena, root, path));
+        OS_Stat st = disk_stat(full_of(e->arena, root, path));
         if (st.kind == OS_Kind_Dir)
             dirs.v[kept++] = (DirWas){ path, st.mode };
     }
@@ -1520,29 +1621,30 @@ internal DirsWas dirs_before(Edit *e, String8 root) {
 
 /* The folder that has taken the place of one that is gone: a file of it was written as the same file of another, new
  * one. (In a folder that was there before, it only came to others.) Empty if there is none. */
-internal String8 dir_became(Edit *e, String8 root, String8 dir, b32 primitive) {
+internal Path dir_became(Edit *e, Full root, Path dir, b32 primitive) {
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
-        if (!c->remove || c->to.size < c->path.size - dir.size || c->path.size <= dir.size ||
-            !Str8Match(Str8Prefix(c->path, dir.size), dir) || c->path.str[dir.size] != '/')
+        if (!c->remove || c->to.s.size < c->path.s.size - dir.s.size || c->path.s.size <= dir.s.size ||
+            !Str8Match(Str8Prefix(c->path.s, dir.s.size), dir.s) || c->path.s.str[dir.s.size] != '/')
             continue;
-        String8 in = Str8Skip(c->path, dir.size), became = Str8Chop(c->to, in.size);
-        if (!became.size || !Str8Match(Str8Skip(c->to, became.size), in))
+        String8 in = Str8Skip(c->path.s, dir.s.size);
+        Path became = path_new(Str8Chop(c->to.s, in.size));
+        if (!became.s.size || !Str8Match(Str8Skip(c->to.s, became.s.size), in))
             continue;
-        String8 full = Str8PathJoin(e->arena, root, became);
+        Full full = full_of(e->arena, root, became);
         b32 made = primitive; /* (an undo makes its folders with a line of their own, before) */
         for (MadeDir *d = e->made; d && !made; d = d->next)
-            made = Str8Match(d->full, full);
+            made = Str8Match(d->full.s, full.s);
         if (made)
             return became;
     }
-    return (String8){ 0 };
+    return (Path){ 0 };
 }
 
 /* mkdir PATH MODE [OTHER] for each of them that is gone now: what makes them again as they were */
-internal void emit_dirs_gone(Edit *e, Out *o, String8 root, DirsWas dirs, b32 primitive) {
+internal void emit_dirs_gone(Edit *e, Out *o, Full root, DirsWas dirs, b32 primitive) {
     for (u32 i = 0; i < dirs.count; i++) {
-        if (OS_StatPath(Str8PathJoin(e->arena, root, dirs.v[i].path)).kind == OS_Kind_None)
+        if (disk_stat(full_of(e->arena, root, dirs.v[i].path)).kind == OS_Kind_None)
             emit_other(o, "mkdir", dirs.v[i].path, Str8F(e->arena, "%o", dirs.v[i].mode),
                        dir_became(e, root, dirs.v[i].path, primitive));
     }
@@ -1552,34 +1654,34 @@ internal void emit_dirs_gone(Edit *e, Out *o, String8 root, DirsWas dirs, b32 pr
  * file moved with its folder, each as the one it was in: a folder only its
  * owner may enter isn't opened to others by a rename. Its owner may write
  * in each until the end, or it couldn't be filled, nor be taken away again. */
-internal void make_dirs_of(Edit *e, String8 root, String8 path, String8 from) {
-    String8 dir = Str8PathDir(path), from_dir = Str8PathDir(from);
-    String8 full = Str8PathJoin(e->arena, root, dir);
-    if (!dir.size || OS_StatPath(full).kind != OS_Kind_None)
+internal void make_dirs_of(Edit *e, Full root, Path path, Path from) {
+    Path dir = path_up(path), from_dir = path_up(from);
+    Full full = full_of(e->arena, root, dir);
+    if (!dir.s.size || disk_stat(full).kind != OS_Kind_None)
         return;
     make_dirs_of(e, root, dir, from_dir);
-    OS_MakeDirs(full);
+    disk_dirs(full);
     MadeDir *made = PushStruct(e->arena, MadeDir);
     *made = (MadeDir){ e->made, full, 0 };
     e->made = made;
-    if (!from_dir.size)
+    if (!from_dir.s.size)
         return;
-    OS_Stat was = OS_StatPath(Str8PathJoin(e->arena, root, from_dir));
+    OS_Stat was = disk_stat(full_of(e->arena, root, from_dir));
     if (was.kind != OS_Kind_Dir)
         return;
-    OS_SetMode(full, was.mode | 0700);
+    disk_mode(full, was.mode | 0700);
     if ((was.mode & 0700) != 0700)
         made->closed = was.mode;
 }
 
-internal void remove_empty_dirs(Edit *e, String8 path) {
+internal void remove_empty_dirs(Edit *e, Path path) {
     /* a directory that lost its last file goes too, as git would have it */
     Arena *arena = e->arena;
-    for (String8 up = Str8PathDir(path); up.size; up = Str8PathDir(up)) {
-        String8 full = Str8PathJoin(arena, Code_Root(e->p), up);
-        if (OS_DirListKinds(arena, full).count)
+    for (Path up = path_up(path); up.s.size; up = path_up(up)) {
+        Full full = full_of(arena, root_of(e), up);
+        if (OS_DirListKinds(arena, full.s).count)
             break;
-        if (!OS_Remove(full))
+        if (!disk_remove(full))
             break;
     }
 }
@@ -1587,42 +1689,42 @@ internal void remove_empty_dirs(Edit *e, String8 path) {
 /* The changes made on disk: directories, files, then removals (files
  * before their directories). False at the first that can't be made; those
  * made before it are marked (written), for changes_put_back. */
-internal b32 changes_write(Edit *e, String8 root) {
+internal b32 changes_write(Edit *e, Full root) {
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
         b32 a_new_dir = c->is_dir && !c->remove;
         if (!a_new_dir)
             continue;
-        make_dirs_of(e, root, c->path, (String8){ 0 });
-        if (!OS_MakeDirs(Str8PathJoin(e->arena, root, c->path)))
-            return fail(e, "cannot make %.*s", c->path);
+        make_dirs_of(e, root, c->path, (Path){ 0 });
+        if (!disk_dirs(full_of(e->arena, root, c->path)))
+            return fail(e, "cannot make %.*s", c->path.s);
         c->written = b_true;
         if (c->mode && c->was == OS_Kind_None)
-            OS_SetMode(Str8PathJoin(e->arena, root, c->path), c->mode);
+            disk_mode(full_of(e->arena, root, c->path), c->mode);
     }
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
         if (c->is_dir || c->remove)
             continue;
-        String8 full = Str8PathJoin(e->arena, root, c->path);
+        Full full = full_of(e->arena, root, c->path);
         make_dirs_of(e, root, c->path, c->from);
-        if (!OS_FileWrite(full, c->text))
-            return fail(e, "cannot write %.*s", c->path);
+        if (!disk_write(full, c->text))
+            return fail(e, "cannot write %.*s", c->path.s);
         c->written = b_true;
         if (c->mode)
-            OS_SetMode(full, c->mode);
+            disk_mode(full, c->mode);
     }
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
         if (c->is_dir || !c->remove || c->was == OS_Kind_None)
             continue;
-        if (!OS_Remove(Str8PathJoin(e->arena, root, c->path)))
-            return fail(e, "cannot remove %.*s", c->path);
+        if (!disk_remove(full_of(e->arena, root, c->path)))
+            return fail(e, "cannot remove %.*s", c->path.s);
         c->written = b_true;
     }
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
-        if (c->is_dir && c->remove && OS_Remove(Str8PathJoin(e->arena, root, c->path)))
+        if (c->is_dir && c->remove && disk_remove(full_of(e->arena, root, c->path)))
             c->written = b_true; /* (one that still holds something stays, as before) */
     }
     for (u32 i = 0; i < e->changes.count; i++) {
@@ -1631,7 +1733,7 @@ internal b32 changes_write(Edit *e, String8 root) {
     }
     for (MadeDir *d = e->made; d; d = d->next) /* the last made first: what is in one before it */
         if (d->closed)
-            OS_SetMode(d->full, d->closed);
+            disk_mode(d->full, d->closed);
     return b_true;
 }
 
@@ -1639,42 +1741,42 @@ internal b32 changes_write(Edit *e, String8 root) {
  * change that was made is taken back, the last first, from what was read
  * before the writing began. If that fails too, the message says which
  * files are not as they were, and `undo` has what makes them so. */
-internal void changes_put_back(Edit *e, String8 root, Out *undo) {
+internal void changes_put_back(Edit *e, Full root, Out *undo) {
     Out stuck = OutMake();
     Out dirs_back = OutMake(), files_back = OutMake(), rm_back = OutMake();
     for (u32 i = e->changes.count; i-- > 0;) {
         Change *c = &e->changes.v[i];
         if (!c->written)
             continue;
-        String8 full = Str8PathJoin(e->arena, root, c->path);
+        Full full = full_of(e->arena, root, c->path);
         b32 back = b_true;
         if (c->is_dir && c->remove) {
-            back = OS_MakeDirs(full);
+            back = disk_dirs(full);
             if (back && c->was_mode)
-                OS_SetMode(full, c->was_mode);
+                disk_mode(full, c->was_mode);
         } else if (c->is_dir) {
             if (c->was == OS_Kind_None)
-                OS_Remove(full); /* (not empty by now: it stays, and holds what could not be put back) */
+                disk_remove(full); /* (not empty by now: it stays, and holds what could not be put back) */
         } else if (c->was == OS_Kind_File) {
-            OS_MakeDirs(Str8PathDir(full));
-            back = OS_FileWrite(full, c->before); /* it was changed, or removed */
+            OS_MakeDirs(Str8PathDir(full.s));
+            back = disk_write(full, c->before); /* it was changed, or removed */
             if (back && c->was_mode)
-                OS_SetMode(full, c->was_mode);
+                disk_mode(full, c->was_mode);
         } else {
-            back = OS_Remove(full); /* it was new */
+            back = disk_remove(full); /* it was new */
         }
         if (back)
             continue;
-        OutF(&stuck, "%s%.*s", OutString(&stuck).size ? ", " : "", Str8Expand(c->path));
+        OutF(&stuck, "%s%.*s", OutString(&stuck).size ? ", " : "", Str8Expand(c->path.s));
         if (c->is_dir)
             emit(&dirs_back, "mkdir", c->path, Str8F(e->arena, "%o", c->was_mode), b_true);
         else if (c->was == OS_Kind_File)
-            emit_put(&files_back, c->path, c->before, c->was_mode, left_there(e, c), (String8){ 0 });
+            emit_put(&files_back, c->path, c->before, c->was_mode, left_there(e, c), (Path){ 0 });
         else
             emit(&rm_back, "del", c->path, left_there(e, c), b_true);
     }
     for (MadeDir *d = e->made; d; d = d->next)
-        OS_Remove(d->full); /* (one that holds what could not be put back stays) */
+        disk_remove(d->full); /* (one that holds what could not be put back stays) */
     if (undo) {
         OutStr(undo, OutString(&dirs_back));
         OutStr(undo, OutString(&files_back));
@@ -1695,13 +1797,12 @@ internal void changes_put_back(Edit *e, String8 root, Out *undo) {
  * why, in words; empty if there are none. Mostly it is what the map doesn't
  * show that is still in them, as git ignores it; else the folder they are in
  * can't be written. */
-internal String8 folders_left(Edit *e, String8 root) {
-    Str8Array left = { 0 };
+internal String8 folders_left(Edit *e, Full root) {
+    PathArray left = { 0 };
     for (u32 i = 0; i < e->changes.count; i++) {
         Change *c = &e->changes.v[i];
-        if (c->is_dir && c->remove && !c->written &&
-            OS_StatPath(Str8PathJoin(e->arena, root, c->path)).kind == OS_Kind_Dir)
-            Str8ArrayPush(e->arena, &left, c->path);
+        if (c->is_dir && c->remove && !c->written && disk_stat(full_of(e->arena, root, c->path)).kind == OS_Kind_Dir)
+            PathArrayPush(e->arena, &left, c->path);
     }
     if (!left.count)
         return (String8){ 0 };
@@ -1710,21 +1811,21 @@ internal String8 folders_left(Edit *e, String8 root) {
     for (u32 i = 0; i < left.count && !unseen; i++) {
         u32 known = 0; /* of what is in it: folders that were to go, too */
         for (u32 k = 0; k < left.count; k++)
-            known += Str8Match(Str8PathDir(left.v[k]), left.v[i]);
-        unseen = OS_DirListKinds(e->arena, Str8PathJoin(e->arena, root, left.v[i])).count > known;
+            known += same_path(path_up(left.v[k]), left.v[i]);
+        unseen = OS_DirListKinds(e->arena, full_of(e->arena, root, left.v[i]).s).count > known;
     }
-    String8 outermost = left.v[left.count - 1]; /* a folder's change comes after those of what is in it */
+    Path outermost = left.v[left.count - 1]; /* a folder's change comes after those of what is in it */
     if (unseen)
-        return Str8F(e->arena, "what the map doesn't show stays in %.*s", Str8Expand(outermost));
-    return Str8F(e->arena, "the empty folder %.*s could not be removed", Str8Expand(outermost));
+        return Str8F(e->arena, "what the map doesn't show stays in %.*s", Str8Expand(outermost.s));
+    return Str8F(e->arena, "the empty folder %.*s could not be removed", Str8Expand(outermost.s));
 }
 
 /* what a line of an undo brings its file or folder back in the place of, as it is now: somebody may have closed it to
  * others since */
-internal OS_Stat other_now(Edit *e, String8 other) {
-    if (!other.size || !good_path(other))
+internal OS_Stat other_now(Edit *e, Path other) {
+    if (!other.s.size)
         return (OS_Stat){ 0 };
-    return OS_StatPath(Str8PathJoin(e->arena, Code_Root(e->p), other));
+    return disk_stat(full_of(e->arena, root_of(e), other));
 }
 
 internal b32 plain_verb(String8 verb) {
@@ -1752,9 +1853,9 @@ internal u32 op_fields(Edit *e, String8 line, OpFields *f) {
     return nf;
 }
 
-internal b32 change_of(Edit *e, String8 path) {
+internal b32 change_of(Edit *e, Path path) {
     for (u32 i = 0; i < e->changes.count; i++)
-        if (Str8Match(e->changes.v[i].path, path))
+        if (same_path(e->changes.v[i].path, path))
             return b_true;
     return b_false;
 }
@@ -1762,37 +1863,39 @@ internal b32 change_of(Edit *e, String8 path) {
 /* one of the plain file operations: a change to be written with the others */
 internal b32 op_plain(Edit *e, OpFields *f) {
     String8 verb = f->v[0];
+    Path path = path_read(f->v[1]);
     b32 ok = b_false;
     if (Str8Match(verb, Str8Lit("put"))) {
-        ok = good_path(f->v[1]) ? change(e, f->v[1], f->v[2], b_false, b_false)
-                                : fail(e, "%.*s is not a path inside the project", f->v[1]);
+        ok = path.s.size ? change(e, path, f->v[2], b_false, b_false)
+                         : fail(e, "%.*s is not a path inside the project", f->v[1]);
         if (ok) {
             Change *put = &e->changes.v[e->changes.count - 1]; /* put PATH TEXT [MODE [NOW [OTHER]]] */
-            OS_Stat other = other_now(e, f->v[5]);
+            Path from = path_read(f->v[5]);
+            OS_Stat other = other_now(e, from);
             put->mode = other.kind == OS_Kind_File ? other.mode & 0777 : mode_read(f->v[3], 0777);
             put->expect = f->v[4];
-            put->from = good_path(f->v[5]) ? f->v[5] : (String8){ 0 };
+            put->from = from;
         }
     } else if (Str8Match(verb, Str8Lit("del"))) {
-        ok = good_path(f->v[1]) ? change(e, f->v[1], (String8){ 0 }, b_true, b_false)
-                                : fail(e, "%.*s is not a path inside the project", f->v[1]);
+        ok = path.s.size ? change(e, path, (String8){ 0 }, b_true, b_false)
+                         : fail(e, "%.*s is not a path inside the project", f->v[1]);
         if (ok) {
             Change *del = &e->changes.v[e->changes.count - 1]; /* del PATH [NOW [OTHER]] */
             del->expect = f->v[2];
-            del->to = good_path(f->v[3]) ? f->v[3] : (String8){ 0 };
+            del->to = path_read(f->v[3]);
         }
     } else if (Str8Match(verb, Str8Lit("mkdir"))) {
-        ok = good_path(f->v[1]) ? change(e, f->v[1], (String8){ 0 }, b_false, b_true)
-                                : fail(e, "%.*s is not a path inside the project", f->v[1]);
+        ok = path.s.size ? change(e, path, (String8){ 0 }, b_false, b_true)
+                         : fail(e, "%.*s is not a path inside the project", f->v[1]);
         if (ok) { /* mkdir PATH [MODE [OTHER]] */
-            OS_Stat other = other_now(e, f->v[3]);
+            OS_Stat other = other_now(e, path_read(f->v[3]));
             u32 mode = mode_read(f->v[2], 03777);
             e->changes.v[e->changes.count - 1].mode =
                 other.kind == OS_Kind_Dir && (mode & other.mode) ? mode & other.mode : mode;
         }
     } else if (Str8Match(verb, Str8Lit("rmdir"))) {
-        ok = good_path(f->v[1]) ? change(e, f->v[1], (String8){ 0 }, b_true, b_true)
-                                : fail(e, "%.*s is not a path inside the project", f->v[1]);
+        ok = path.s.size ? change(e, path, (String8){ 0 }, b_true, b_true)
+                         : fail(e, "%.*s is not a path inside the project", f->v[1]);
     }
     return ok;
 }
@@ -1800,17 +1903,17 @@ internal b32 op_plain(Edit *e, OpFields *f) {
 /* Several plain lines are written in the order of changes_write: files, then removals. If that was broken off (this program was
  * killed) and the same is asked again, the first of them are done and the others are not: those are not refused for being as
  * asked, or the texts of the others would never come back. One done out of that order is somebody else's doing */
-internal void done_before(Edit *e, String8 root) {
+internal void done_before(Edit *e, Full root) {
     for (b32 removals = 0; removals < 2; removals++) {
         for (u32 i = 0; i < e->changes.count; i++) {
             Change *c = &e->changes.v[i];
             if (c->is_dir || c->remove != removals)
                 continue;
-            String8 full = Str8PathJoin(e->arena, root, c->path);
-            OS_Stat st = OS_StatPath(full);
+            Full full = full_of(e->arena, root, c->path);
+            OS_Stat st = disk_stat(full);
             c->done = removals ? st.kind == OS_Kind_None
                                : st.kind == OS_Kind_File && st.size == c->text.size &&
-                                     Str8Match(OS_FileRead(e->arena, full), c->text);
+                                     Str8Match(OS_FileRead(e->arena, full.s), c->text);
             if (!c->done)
                 return;
         }
@@ -1838,15 +1941,15 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
     b32 primitive = b_false;
 
     if (Str8Match(verb, Str8Lit("move")) && nf >= 4)
-        ok = op_move(e, f.v[1], f.v[2], f.v[3], f.v[4]);
+        ok = op_move(e, (Id){ f.v[1] }, f.v[2], (Id){ f.v[3] }, (Id){ f.v[4] });
     else if (Str8Match(verb, Str8Lit("remove")) && nf >= 2)
-        ok = op_remove(e, f.v[1], f.v[2]);
+        ok = op_remove(e, (Id){ f.v[1] }, f.v[2]);
     else if (Str8Match(verb, Str8Lit("rename")) && nf >= 4)
-        ok = op_rename(e, f.v[1], f.v[2], f.v[3]);
+        ok = op_rename(e, (Id){ f.v[1] }, f.v[2], f.v[3]);
     else if (Str8Match(verb, Str8Lit("write")) && nf >= 4)
-        ok = op_write(e, f.v[1], f.v[2], f.v[3]);
+        ok = op_write(e, (Id){ f.v[1] }, f.v[2], f.v[3]);
     else if (Str8Match(verb, Str8Lit("insert")) && nf >= 4)
-        ok = op_insert(e, f.v[1], f.v[2], f.v[3]);
+        ok = op_insert(e, (Id){ f.v[1] }, (Id){ f.v[2] }, f.v[3]);
     else if (Str8Match(verb, Str8Lit("new")) && nf >= 3)
         ok = op_new(e, f.v[1], f.v[2], f.v[3]);
     /* the plain file operations undo is written in */
@@ -1855,7 +1958,7 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
         ok = op_plain(e, &f);
         while (ok && more.size) { /* several of these are one operation: all of them are done, or none */
             nf = op_fields(e, Str8Eat(&more, '\n'), &f);
-            ok = plain_verb(f.v[0]) && nf >= 2 && !change_of(e, f.v[1])
+            ok = plain_verb(f.v[0]) && nf >= 2 && !change_of(e, (Path){ f.v[1] })
                      ? op_plain(e, &f)
                      : fail(e, "only file operations, each of another path, can be done together: %.*s", f.v[0]);
         }
@@ -1868,14 +1971,14 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
      * else changed it since the last look. Then nothing is written at all.
      * (The plain operations an undo is written in say whole files, not
      * places in them: they are not held against the map.) */
-    String8 root_dir = Code_Root(p);
+    Full root = root_of(e);
     b32 half_known = b_false; /* what some of the files done before held is not known any more */
     if (ok && primitive && e->changes.count > 1)
-        done_before(e, root_dir);
+        done_before(e, root);
     for (u32 i = 0; i < e->changes.count && ok; i++) {
         Change *c = &e->changes.v[i];
-        String8 full = Str8PathJoin(e->arena, root_dir, c->path);
-        OS_Stat st = OS_StatPath(full);
+        Full full = full_of(e->arena, root, c->path);
+        OS_Stat st = disk_stat(full);
         c->was = st.kind;
         c->was_mode = st.mode;
         if (c->is_dir)
@@ -1891,30 +1994,30 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
             continue;
         }
         if (expects_nothing && st.kind != OS_Kind_None) {
-            ok = fail(e, "%.*s was put there by something else since: nothing was changed", c->path);
+            ok = fail(e, "%.*s was put there by something else since: nothing was changed", c->path.s);
             continue;
         }
         if (c->expect.size && !expects_nothing && st.kind != OS_Kind_File) {
-            ok = fail(e, "%.*s was taken away by something else since: nothing was changed", c->path);
+            ok = fail(e, "%.*s was taken away by something else since: nothing was changed", c->path.s);
             continue;
         }
         if (st.kind != OS_Kind_File)
             continue;
 
-        c->before = OS_FileRead(e->arena, full);
+        c->before = OS_FileRead(e->arena, full.s);
         if (c->expect.size && !Str8Match(c->expect, HashToHex(e->arena, HashBytes(c->before)))) {
             ok = fail(e,
                       "%.*s was changed by something else since: nothing was changed. Save what is there, or look and "
                       "try again",
-                      c->path);
+                      c->path.s);
             continue;
         }
         b32 unreadable = st.size > 0 && !c->before.size;
         if (unreadable) {
-            ok = fail(e, "%.*s can't be read: nothing was changed", c->path);
-        } else if (!primitive && !Code_FileAsMapped(p, c->path, c->before)) {
+            ok = fail(e, "%.*s can't be read: nothing was changed", c->path.s);
+        } else if (!primitive && !Code_FileAsMapped(p, c->path.s, c->before)) {
             ok = fail(e, "%.*s was changed by something else since the map last looked: nothing was changed. Ask again",
-                      c->path);
+                      c->path.s);
             Code_Touch(p); /* the next look reads everything */
         }
     }
@@ -1922,13 +2025,12 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
     if (ok) {
         /* what is there now, as the operations that bring it back; they are
          * read top to bottom, so directories are made before files are put in them */
-        String8 root = Code_Root(p);
         Out dirs_back = OutMake(), files_back = OutMake(), rm_back = OutMake();
         DirsWas dirs = dirs_before(e, root);
         for (u32 i = 0; i < e->changes.count; i++) {
             Change *c = &e->changes.v[i];
-            String8 full = Str8PathJoin(e->arena, root, c->path);
-            OS_Stat st = OS_StatPath(full);
+            Full full = full_of(e->arena, root, c->path);
+            OS_Stat st = disk_stat(full);
             b32 unknown = c->done && c->expect.size && c->was == st.kind;
             if (unknown)
                 continue;
@@ -1944,7 +2046,7 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
             } else if (st.kind == OS_Kind_None) {
                 emit_other(&rm_back, "del", c->path, left_there(e, c), c->from); /* del PATH NOW [OTHER] */
             } else {
-                ok = fail(e, "%.*s is not a plain file", c->path);
+                ok = fail(e, "%.*s is not a plain file", c->path.s);
             }
         }
         if (ok) {
@@ -1966,7 +2068,7 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
     if (!ok && message)
         OutStr(message, e->error.size ? e->error : Str8Lit("the operation could not be done"));
     if (ok && now)
-        OutStr(now, e->now);
+        OutStr(now, e->now.s);
     /* done, and worth a word: what else was written besides what was asked, and what was left */
     if (ok && message && e->rewrites)
         OutStr(message, Str8F(e->arena, "%u import%s rewritten", e->rewrites, e->rewrites == 1 ? "" : "s and names"));
@@ -1980,7 +2082,7 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
         for (u32 k = 0; k < e->stale.count; k++)
             OutStr(message, Str8F(e->arena, "%s%.*s", k ? ", " : "", Str8Expand(e->stale.v[k])));
     }
-    String8 left = ok && !primitive ? folders_left(e, Code_Root(p)) : (String8){ 0 };
+    String8 left = ok && !primitive ? folders_left(e, root) : (String8){ 0 };
     if (message && left.size)
         OutStr(message, Str8F(e->arena, "%s%.*s", e->rewrites || e->stale.count ? "; " : "", Str8Expand(left)));
     ArenaRelease(arena);

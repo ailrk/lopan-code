@@ -1,6 +1,6 @@
 #!/bin/sh
 # tools/grammars.sh [NAME...]: the tree-sitter grammars built from their
-# sources into dist/lang/NAME.so, for a build without nix (macOS, Windows).
+# sources into dist/lang/NAME.so ($OUT, if set, is said instead of dist/lang), for a build without nix (macOS, Windows).
 # lang/grammars says where each comes from; the sources are kept in the
 # user's cache. Needs git and a C compiler ($CC, else cc). All of them when
 # no NAME is given; one that fails to build is left out (its files are
@@ -9,9 +9,10 @@ set -u
 # from a git hook GIT_DIR is set, and git -C would go to that repository all the same: the checkout below would be made in it
 # shellcheck disable=SC2046 # a list of names
 unset $(git rev-parse --local-env-vars)
+out=${OUT:-dist/lang}
 cc=${CC:-cc}
 cache=${XDG_CACHE_HOME:-${LOCALAPPDATA:-$HOME/.cache}}/lopan/grammar-src
-mkdir -p dist/lang "$cache"
+mkdir -p "$out" "$cache"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) pic="" ;;
     *) pic="-fPIC" ;;
@@ -34,6 +35,6 @@ while read -r name url rev dir; do
     files="$src/parser.c"
     [ -f "$src/scanner.c" ] && files="$files $src/scanner.c"
     echo "grammar $name"
-    if $cc -shared $pic -O2 -w -I"$src" $files -o "dist/lang/$name.so"; then built=$((built + 1)); else failed="$failed $name"; fi
+    if $cc -shared $pic -O2 -w -I"$src" $files -o "$out/$name.so"; then built=$((built + 1)); else failed="$failed $name"; fi
 done < lang/grammars
-echo "$built grammars in dist/lang${failed:+; not built:$failed}"
+echo "$built grammars in $out${failed:+; not built:$failed}"

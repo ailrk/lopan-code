@@ -1,6 +1,9 @@
 cc     := env_var_or_default("CC", "clang")
 # the version, in one place: VERSION; between releases with the commit
 version := `sh tools/version.sh`
+# where the programs and lang/ go: lopan's build says its own folder here (just -f lopan-code/justfile out=/... build).
+# The tests are of what is in dist/
+out    := "dist"
 # what is lopan's too, copied (third_party/lopan/README.md)
 shared := "third_party/lopan"
 warn   := "-std=c11 -Wall -Wextra -Wshadow -Wno-unused-function -I" + shared + "/src -DLOPAN_VERSION=\\\"" + version + "\\\" " + osdef
@@ -41,27 +44,27 @@ debug: (plugins "-g -O0 -Wno-cpp " + san) (code "-g -O0 -Wno-cpp " + san)
 
 # the program that reads a folder of code -> dist/lopan-code
 code flags="-O2 -g":
-    mkdir -p dist
-    {{cc}} {{warn}} {{flags}} {{common}} {{code}} src/main.c {{libs}} -o dist/lopan-code{{exe}}
+    mkdir -p "{{out}}"
+    {{cc}} {{warn}} {{flags}} {{common}} {{code}} src/main.c {{libs}} -o "{{out}}"/lopan-code{{exe}}
 
 # the tree-sitter frontend -> dist/lopan-ts
 plugins flags="-O2 -g": lang
-    {{cc}} {{warn}} {{flags}} {{ts}} $({{pkgconf}} --cflags --libs tree-sitter) {{dl}} {{oslibs}} -o dist/lopan-ts{{exe}}
+    {{cc}} {{warn}} {{flags}} {{ts}} $({{pkgconf}} --cflags --libs tree-sitter) {{dl}} {{oslibs}} -o "{{out}}"/lopan-ts{{exe}}
 
 # tree-sitter grammars -> dist/lang/*.so. In the dev shell they are in $LOPAN_GRAMMARS; outside it nix builds them, and
 # without nix they are built from their sources (tools/grammars.sh: git and a C compiler)
 grammars:
     #!/bin/sh
     set -eu
-    mkdir -p dist/lang
+    mkdir -p "{{out}}"/lang
     g=${LOPAN_GRAMMARS:-}
     if [ -z "$g" ] && command -v nix >/dev/null 2>&1; then g=$(nix build .#grammars --no-link --print-out-paths); fi
-    if [ -z "$g" ]; then CC={{cc}} sh tools/grammars.sh; exit 0; fi
-    for so in "$g"/*.so; do ln -sf "$so" dist/lang/; done
+    if [ -z "$g" ]; then CC={{cc}} OUT="{{out}}"/lang sh tools/grammars.sh; exit 0; fi
+    for so in "$g"/*.so; do ln -sf "$so" "{{out}}"/lang/; done
 
 # the language directory: queries, the frontends table and the layers next to the grammars
 lang: grammars
-    cp lang/*.scm lang/frontends lang/layers dist/lang/
+    cp lang/*.scm lang/frontends lang/layers "{{out}}"/lang/
 
 # the unit tests (tests/unit.c), with the sanitizers
 unit:

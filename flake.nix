@@ -29,6 +29,9 @@
       }) languages);
     in
     {
+      # for lopan, which makes its page and its Windows build of these sources
+      lib = { inherit languages version; };
+
       packages = forAll (pkgs: rec {
         grammars = grammarsOf pkgs;
         lopan-code = pkgs.stdenv.mkDerivation {

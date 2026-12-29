@@ -2,6 +2,7 @@
 # by hand (Run workflow). Macs are few and slow to come. What Linux can find of macOS is found before (`just mac-check`).
 #   format        the C code is as `just fmt` leaves it
 #   shared        third_party/lopan is what lopan has at the commit it names
+#   with-lopan    lopan's master, built and tested with this lopan-code in place of the one it names: what breaks it is seen here
 #   linux         nix build: the programs, then every test (tests/run.sh, tests/golden.sh, the properties) as the package's check;
 #                 and does it compile for macOS
 #   sanitizers    just test: unit tests, end to end and the properties with AddressSanitizer and UBSan on
@@ -65,6 +66,24 @@ jobs:
           path: lopan
       - name: the copy is what lopan has
         run: sh tools/shared.sh check lopan
+
+  with-lopan:
+    if: github.event_name != 'schedule' && github.ref != 'refs/heads/ci-systems'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lopan-code
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/lopan
+          path: lopan
+      - uses: cachix/install-nix-action@v31
+      - name: build and test lopan with it
+        run: |
+          grep -q '"lopan-code"' lopan/flake.lock || { echo "::error::lopan's flake.lock names no lopan-code"; exit 1; } # nix would only warn
+          nix build ./lopan#lopan --override-input lopan-code "path:$PWD/lopan-code" --no-write-lock-file -L
 
   linux:
     if: github.event_name != 'schedule' && github.ref != 'refs/heads/ci-systems'

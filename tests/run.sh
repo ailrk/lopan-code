@@ -10,6 +10,9 @@ t=$(mktemp -d)
 export XDG_CACHE_HOME="$t/cache" XDG_STATE_HOME="$t/state" XDG_CONFIG_HOME="$t/config"
 # nor is it an agent's that runs them: its session would stand in the messages
 unset CLAUDE_CODE_SESSION_ID CLAUDE_PID COPILOT_AGENT_SESSION_ID
+# nor is a git of theirs the repository whose hook runs them
+# shellcheck disable=SC2046 # a list of names
+unset $(git rev-parse --local-env-vars)
 fails=0 last_check="the beginning" suite_ended=0
 # a command that fails outside of a check ends the suite (set -e): said, and after what, or nobody knows what was not tried
 over() {
@@ -966,6 +969,32 @@ back=$(printf '%b' "$(ops 'put\ta.txt\tnew a\\n\nput\tb.txt\tnew b\\n\nput\tc.tx
 rm "$many/c.txt"; out=$(again); left=$(there)
 echo "new c" > "$many/c.txt"; rm "$many/a.txt"; again > /dev/null
 check "edit: ... and of new files the rest goes; not if one was taken away out of the order (got: $left| $(there)| $out)" '[ "$left" = "new a new b " ] && [ -z "$(there)" ] && case "$out" in "0	"*"c.txt was taken away"*) ;; *) false ;; esac'
+
+# what it calls itself: at a release the number alone, also in a repository of one commit without tags, as lopan's build
+# fetches it; between releases with the commit
+v=$t/version; mkdir -p "$v/of/tools"; cp "$here/../tools/version.sh" "$v/of/tools/"; echo 1.2.3 > "$v/of/VERSION"
+v_git() { git -C "$v/of" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
+commit_with() { printf '%b' "$1" > "$v/of/CHANGELOG.md"; v_git add .; v_git commit -q --allow-empty -m "$2"; }
+said() { env -u LOPAN_VERSION sh "$1/tools/version.sh"; }
+fetched() { # the last commit alone, by its name
+    rm -rf "$v/one"; git init -q "$v/one"
+    git -C "$v/one" fetch -q --depth 1 "file://$v/of" "$(v_git rev-parse HEAD)"; git -C "$v/one" checkout -q FETCH_HEAD
+    said "$v/one"
+}
+at() { v_git rev-parse --short=7 HEAD; }
+git init -q "$v/of"; v_git config uploadpack.allowAnySHA1InWant true
+commit_with '# Changes\n\n## Unreleased\n\n- new\n\n## 1.2.2\n' work
+out="$(said "$v/of") $(fetched)"
+check "version: between releases with the commit, also where only that one was fetched (got: $out)" '[ "$out" = "1.2.3+$(at) 1.2.3+$(at)" ]'
+commit_with '# Changes\n\n## Unreleased\n\n## 1.2.3\n\n- new\n' release
+out="$(said "$v/of") $(fetched)"; v_git tag v1.2.3; out="$out $(said "$v/of") $(fetched)"
+check "version: ... a release the number alone, before its tag, with it, and fetched without it (got: $out)" '[ "$out" = "1.2.3 1.2.3 1.2.3 1.2.3" ]'
+commit_with '# Changes\n\n## Unreleased\n\n## 1.2.3\n\n- new\n' after
+out=$(said "$v/of")
+check "version: ... the commit after it with its own, where the tag is known (got: $out)" '[ "$out" = "1.2.3+$(at)" ]'
+git init -q "$v/other"; git -C "$v/other" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m other
+out=$(GIT_DIR="$v/other/.git" said "$v/of")
+check "version: ... and from a hook of another repository still its own (got: $out)" '[ "$out" = "1.2.3+$(at)" ]'
 
 suite_ended=1
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

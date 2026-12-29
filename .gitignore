@@ -1,0 +1,7 @@
+dist/
+result
+result-*
+compile_commands.json
+.direnv/
+.cache/
+__pycache__/

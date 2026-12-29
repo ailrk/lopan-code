@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lopan-code</title>
+<meta name="description" content="Maps of code.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="home">
+  <div class="hero">
+    <h1>lopan-code</h1>
+    <p class="lead">Maps of code.</p>
+    <p class="jump"><a href="#see">What you see</a> <a href="#languages">Languages</a> <a href="https://ailrk.github.io/lopan/#demo">Try it in your browser</a> <a href="#get">Get it</a></p>
+      <figure class="first">
+        <picture><source srcset="img/overview-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/overview.webp" width="1400" height="860" alt="A whole project: directories and files as boxes"></picture>
+      </figure>
+  </div>
+
+  <article class="docs">
+    <section id="see">
+      <h2>What you see</h2>
+      <p>Directories and files are boxes, as big as the code they hold. Zoom in and a file opens into
+        its functions and types, then into its source. <kbd>g</kbd> sets how fine: files, interfaces,
+        definitions or blocks.</p>
+      <figure>
+        <picture><source srcset="img/file-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/file.webp" width="1400" height="860" loading="lazy" alt="A file opened into its functions"></picture>
+      </figure>
+      <p>Click a name for what it uses and what uses it. <kbd>j</kbd> and <kbd>k</kbd> step through
+        every line that uses it.</p>
+      <figure>
+        <picture><source srcset="img/uses-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/uses.webp" width="1400" height="860" loading="lazy" alt="A definition selected, with the lines that use it"></picture>
+      </figure>
+      <p>Click one place, Shift+click another and press <kbd>w</kbd>: how one reaches the other.</p>
+      <figure>
+        <picture><source srcset="img/way-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/way.webp" width="1400" height="860" loading="lazy" alt="A numbered path of calls from one function to another"></picture>
+      </figure>
+      <p><kbd>g</kbd> then <kbd>i</kbd> leaves doc comments and signatures. What other files can use comes first.</p>
+      <figure>
+        <picture><source srcset="img/interface-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/interface.webp" width="1400" height="860" loading="lazy" alt="A file as interfaces: each function with its doc comment and signature"></picture>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Changes against git</h2>
+      <p>What you haven't committed shows in the code: new lines green, a red mark where lines were
+        removed. The files and folders that hold it are marked too.</p>
+      <figure>
+        <picture><source srcset="img/diff-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/diff.webp" width="1400" height="860" loading="lazy" alt="Uncommitted changes in green, with the old lines on a card"></picture>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Move and rename</h2>
+      <p>Drag a function into another file (<kbd>m</kbd>), rename it (<kbd>r</kbd>) or remove it
+        (<kbd>Delete</kbd>). The files change on disk; <kbd>u</kbd> undoes it, byte for byte.</p>
+      <p>A file that moves takes the imports that point to it along. A function that moves takes only
+        its own lines: add what it needs to import yourself.</p>
+    </section>
+
+    <section>
+      <h2>Layers from git</h2>
+      <p><b>churn</b>: how often each file changes. <b>age</b>: how long since it did.
+        <b>owner</b>: who changed it most.</p>
+      <figure>
+        <picture><source srcset="img/churn-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/churn.webp" width="1400" height="860" loading="lazy" alt="Files tinted by how many commits touched them"></picture>
+      </figure>
+      <p>lopan has more of its own, and a project can add one:
+        <a href="https://github.com/ailrk/lopan/blob/master/docs/layers.md">layers</a>.</p>
+    </section>
+
+    <section id="languages">
+      <h2>Languages</h2>
+      <p>C, JavaScript, TypeScript and Haskell are used on real projects. The others are tried on a
+        small example each. Other files show as plain text.</p>
+      <div class="table"><table>
+        <tr><th>Language</th><th>Files</th><th>Tried on</th></tr>
+        <tr class="rule"><th colspan="3">A name is looked for in the file and what it imports</th></tr>
+        <tr><td>JavaScript</td><td><code>.js</code> <code>.mjs</code> <code>.cjs</code> <code>.jsx</code></td><td>real projects</td></tr>
+        <tr><td>TypeScript</td><td><code>.ts</code> <code>.mts</code> <code>.tsx</code></td><td>real projects</td></tr>
+        <tr><td>Haskell</td><td><code>.hs</code></td><td>real projects</td></tr>
+        <tr><td>Python</td><td><code>.py</code></td><td>small example</td></tr>
+        <tr><td>Lua</td><td><code>.lua</code></td><td>small example</td></tr>
+        <tr><td>Zig</td><td><code>.zig</code></td><td>small example</td></tr>
+        <tr><td>Scheme</td><td><code>.scm</code> <code>.ss</code></td><td>small example</td></tr>
+        <tr><td>Racket</td><td><code>.rkt</code></td><td>small example</td></tr>
+        <tr><td>Lean</td><td><code>.lean</code></td><td>small example</td></tr>
+        <tr><td>Agda</td><td><code>.agda</code></td><td>small example</td></tr>
+        <tr><td>Nix</td><td><code>.nix</code></td><td>small example</td></tr>
+        <tr><td>shell</td><td><code>.sh</code> <code>.bash</code></td><td>small example</td></tr>
+        <tr><td>WebAssembly text</td><td><code>.wat</code> <code>.wast</code></td><td>small example</td></tr>
+        <tr class="rule"><th colspan="3">… and in the files of its folder</th></tr>
+        <tr><td>Java</td><td><code>.java</code></td><td>small example</td></tr>
+        <tr><td>Kotlin</td><td><code>.kt</code> <code>.kts</code></td><td>small example</td></tr>
+        <tr><td>OCaml</td><td><code>.ml</code> <code>.mli</code></td><td>small example</td></tr>
+        <tr class="rule"><th colspan="3">… or in any file of the language</th></tr>
+        <tr><td>C</td><td><code>.c</code> <code>.h</code></td><td>real projects</td></tr>
+        <tr><td>C++</td><td><code>.cpp</code> <code>.cc</code> <code>.cxx</code> <code>.hpp</code> <code>.hh</code></td><td>small example</td></tr>
+        <tr><td>C#</td><td><code>.cs</code></td><td>small example</td></tr>
+        <tr><td>Go</td><td><code>.go</code></td><td>small example</td></tr>
+        <tr><td>Rust</td><td><code>.rs</code></td><td>small example</td></tr>
+        <tr><td>Scala</td><td><code>.scala</code> <code>.sc</code></td><td>small example</td></tr>
+        <tr><td>Swift</td><td><code>.swift</code></td><td>small example</td></tr>
+        <tr><td>Ruby</td><td><code>.rb</code></td><td>small example</td></tr>
+        <tr><td>PHP</td><td><code>.php</code></td><td>small example</td></tr>
+        <tr><td>Elixir</td><td><code>.ex</code> <code>.exs</code></td><td>small example</td></tr>
+        <tr><td>Clojure</td><td><code>.clj</code> <code>.cljs</code> <code>.cljc</code></td><td>small example</td></tr>
+        <tr><td>Common Lisp</td><td><code>.lisp</code> <code>.cl</code> <code>.asd</code></td><td>small example</td></tr>
+        <tr><td>Standard ML</td><td><code>.sml</code> <code>.sig</code> <code>.fun</code></td><td>small example</td></tr>
+        <tr><td>Rocq</td><td><code>.v</code></td><td>small example</td></tr>
+        <tr><td>assembly, NASM and GNU</td><td><code>.asm</code> <code>.nasm</code> <code>.s</code> <code>.S</code></td><td>small example</td></tr>
+      </table></div>
+    </section>
+
+    <section id="guess">
+      <h2>Where it guesses</h2>
+      <p>No compiler is asked. A use is matched to a definition by its name: in its own file first,
+        then as far as the table above says.</p>
+      <p>Of several with one name, a nearer one is taken and the use is marked as a guess. Where
+        none is nearer, there is no line. Nor is there one for a name reached some way lopan-code
+        doesn't see, such as a build's include path or a TypeScript path alias.</p>
+      <p>A rename is only as good as this: a use that was missed keeps the old name.</p>
+    </section>
+
+    <section id="hand">
+      <h2>By hand</h2>
+      <p>lopan starts lopan-code by itself. It can also be asked on its own:</p>
+<pre><code># the map of DIR as text
+lopan-code scan DIR
+# answers questions on stdin, as lopan asks them
+lopan-code serve</code></pre>
+      <p><a href="https://github.com/ailrk/lopan/blob/master/docs/remote.md">The protocol</a> ·
+        <a href="https://github.com/ailrk/lopan-code/blob/master/docs/frontends.md">Teach it another language</a></p>
+    </section>
+
+    <section id="get">
+      <h2>Get it</h2>
+      <p>It comes with lopan: <a href="https://ailrk.github.io/lopan/#install">get lopan</a>.</p>
+    </section>
+
+    <footer><span>lopan-code is free software (AGPL-3.0). <a href="https://github.com/ailrk/lopan-code">Source on GitHub</a>.</span></footer>
+  </article>
+</main>
+
+<!-- A picture clicked is shown whole; a click anywhere, or Escape, puts it back. -->
+<dialog class="whole" aria-label="The picture, whole"><img alt=""></dialog>
+<script>
+(() => {
+  const whole = document.querySelector('dialog.whole'), shown = whole.querySelector('img');
+  for (const img of document.querySelectorAll('figure img')) {
+    img.addEventListener('click', () => { shown.src = img.currentSrc || img.src; shown.alt = img.alt; whole.showModal(); });
+  }
+  whole.addEventListener('click', () => whole.close());
+})();
+</script>
+</body>
+</html>

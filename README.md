@@ -1,10 +1,15 @@
 # lopan-code
 
-Source code as a [lopan](https://github.com/ailrk/lopan/) map: the files of a project,
-what is defined in them, and what calls, uses and imports what.
+Maps of code, for [lopan](https://github.com/ailrk/lopan/): the files of a project, what is defined in them, and what
+calls, uses and imports what.
 
-It reads a folder and answers what it is asked of it ([lopan's protocol](https://github.com/ailrk/lopan/blob/master/docs/remote.md));
-lopan draws the map. **To see a map of your code, get lopan:** it brings lopan-code along and starts it by itself.
+**Get lopan:** it brings lopan-code along and starts it by itself. [What it shows, and the languages](https://ailrk.github.io/lopan-code/).
+
+- Changes you haven't committed, in the code.
+- Move, rename and remove from the map; undo puts every byte back.
+- Layers from git: churn, age, owner.
+
+No compiler is asked: names are matched, and some of that is [guessing](https://ailrk.github.io/lopan-code/#guess).
 
 ## By hand
 

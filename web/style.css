@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light dark;
+  /* the window's colours, the page a shade lighter so that its pictures stand out */
+  --bg: #f1f6f2; --panel: #fbfdfb; --ink: #23211c; --dim: #4b6156; --line: #8aa497; --code: #e2ebe5;
+  --out: #0f5c46; --accent: #1a56a8; 
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1512; --panel: #15211c; --ink: #e0eae5; --dim: #90a69b; --line: #34493f; --code: #18261f;
+    --out: #6fc7a6; --accent: #6cb2ff; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+kbd { font: 12px var(--mono); padding: 1px 5px; border: 1px solid var(--line); background: var(--panel); }
+
+/* the look of lopan's page: what is here is from its style.css, and changes with it */
+#home { padding: 0 20px; --column: 760px; }
+.hero { width: min(var(--column), 100%); margin: 0 auto; padding: 12vh 0 56px; }
+.hero h1 { font-size: 52px; line-height: 1.05; letter-spacing: -.02em; margin: 0 0 12px; font-weight: 650; }
+.hero .first { margin: 44px 0 0; }
+.hero .first img { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: var(--panel); cursor: zoom-in; }
+.lead { font-size: 20px; color: var(--dim); margin: 0 0 30px; }
+.jump { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; font-size: 15px; }
+
+.docs { width: min(var(--column), 100%); margin: 0 auto; padding: 0 0 72px; font-size: 16px; line-height: 1.65; }
+.docs section { margin: 72px 0 0; }
+.docs h2 { font-size: 30px; line-height: 1.15; margin: 0 0 18px; letter-spacing: -.015em; font-weight: 650;
+  display: flex; align-items: center; gap: 14px; }
+.docs p { margin: 0 0 12px; }
+.docs a { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px; }
+.docs a:hover { text-decoration-color: var(--accent); }
+
+/* a picture as the app draws its panels: the paper's edge, a shadow under it; as wide as the words */
+.docs figure { margin: 20px 0 30px; }
+figure picture { display: block; } /* light or dark, as the page is */
+.docs figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: var(--panel); cursor: zoom-in; }
+.docs figcaption { margin: 10px 0 0; color: var(--dim); font-size: 14px; }
+
+.docs code { font: 13.5px var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 1px 5px; }
+.docs pre { background: var(--code); border: 1px solid var(--line); padding: 16px 18px; overflow-x: auto; margin: 10px 0 16px; }
+.docs pre code { background: none; border: 0; padding: 0; color: inherit; font-size: 14px; }
+
+/* a picture clicked is shown whole, in the middle of the page; a click anywhere, or Escape, puts it back */
+dialog.whole { max-width: none; max-height: none; margin: auto; padding: 0; border: 0; background: none; overflow: visible; cursor: zoom-out; }
+dialog.whole::backdrop { background: rgb(10 9 7 / .82); backdrop-filter: blur(3px); }
+dialog.whole img { display: block; max-width: 96vw; max-height: 94vh; width: auto; height: auto; box-shadow: 0 24px 80px rgb(0 0 0 / .55); }
+.docs footer { margin-top: 96px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--dim); font-size: 14px;
+  display: flex; align-items: center; gap: 12px; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); }
+.rule th { padding-top: 22px; }
+td:last-child { color: var(--dim); white-space: nowrap; padding-right: 0; }
+td code { white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .hero h1 { font-size: 40px; }
+  .docs h2 { font-size: 25px; }
+  .docs section { margin-top: 64px; }
+  table { font-size: 14px; }
+}

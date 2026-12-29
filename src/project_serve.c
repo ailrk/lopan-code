@@ -111,6 +111,7 @@ internal void serve_ahead(Serving *st) {
     else
         st->ahead = OutMake();
     st->ahead_last = Idx_WritePart(st->rest, &st->ahead, SENT_OF_INDEX, 0, &st->rest_at, st->rest_most);
+    Idx_Spare(st->rest, &st->rest_at); /* whoever asked takes these in now, and both are on one machine as a rule */
     st->ahead_made = b_true;
 }
 
@@ -286,7 +287,8 @@ internal String8 serve_one(Serving *st, Arena *arena, String8 word, String8 body
         for (u32 i = 0; i < ArrayCount(own); i++)
             known = known || Str8Match(p->grain, Str8C(own[i]));
         String8 grains = known ? Str8Lit("file interface def block") : Str8Lit("def file interface block");
-        String8 answer[4] = { p->root, p->name, Str8Lit("index-parts files edit-move edit-rename edit-remove edit-new"),
+        String8 answer[4] = { p->root, p->name,
+                              Str8Lit("index-parts files edit-move edit-rename edit-remove edit-new edit-many"),
                               grains };
         Wire_Put(o, answer, 4);
         return Str8Lit("ok");

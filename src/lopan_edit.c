@@ -91,12 +91,6 @@ internal b32 fail(Edit *e, char const *fmt, String8 a) {
 }
 #undef CBELT_UNSAFE
 
-#define CBELT_UNSAFE "it ends in a 0"
-internal String8 literal(char const *s) {
-    return Str8C(s);
-}
-#undef CBELT_UNSAFE
-
 internal b32 is_kind(Node const *n, char const *k) {
     return Str8Match(n->kind, literal(k));
 }

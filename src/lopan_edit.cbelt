@@ -49,7 +49,6 @@ Edit.stale : Str8Array 'r 'r
 Edit.unimportable : String8 'r
 
 fail : Edit 'r ptr -> char const ptr -> String8 'a -> b32
-literal : char const ptr 'a -> String8 'a
 is_kind : Node 'r const ptr -> char const ptr -> b32
 file_of : Index 'r ptr -> Ix node -> Ix node
 same_path : Path any 'a -> Path any 'b -> b32

@@ -1,0 +1,7 @@
+// project_frontends.c
+load_frontends : Project 'r ptr -> unit
+kept_load : Project 'r ptr -> unit
+file_find : Project 'r ptr -> String8 'a -> Ix file
+front_for : Project 'r ptr -> String8 'a -> String8 'r ptr -> u32 ptr -> Ix front
+run_frontends : Project 'r ptr -> u32
+

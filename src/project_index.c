@@ -1253,8 +1253,8 @@ internal void mark_uncommitted(Project *p, Index *ix) {
 
 /* files changed in the same commits */
 internal void add_cochanges(Project *p, Index *ix) {
-    for (u32 i = 0; i < p->pair_count; i++) {
-        CoPair *cp = &p->pairs[i];
+    for (u32 i = 0; i < p->pairs.count; i++) {
+        CoPair *cp = &p->pairs.v[i];
         if (file_find(p, cp->a) == NONE || file_find(p, cp->b) == NONE) {
             continue;
         }

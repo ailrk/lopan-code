@@ -1,0 +1,8 @@
+# The layers made here: other things to see on the same map, from what git remembers. lopan has more, of the map alone, and
+# says in its docs/layers.md what the words mean; a project adds its own in .lopan/layers (same format).
+#
+#   name  drawing  ["a line on what it shows"]  [low="…"] [high="…"]  command...
+
+churn    tint  "Commits that touched each file."  low="rarely changed" high="changed often"  lopan-code layer churn
+age      fade  "Days since each file last changed."  low="just changed" high="long untouched"  lopan-code layer age
+owner    kind  "Who changed each file most."  lopan-code layer owner

@@ -4,7 +4,7 @@
 set -eu
 code=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
-shared=$here/../../tests # refuse.c and mac/like.c: a system that says no, and one like a Mac
+shared=$here/../third_party/lopan/tests # refuse.c and mac/like.c: a system that says no, and one like a Mac
 t=$(mktemp -d)
 # nothing of the tests goes to the user's own cache or state
 export XDG_CACHE_HOME="$t/cache" XDG_STATE_HOME="$t/state" XDG_CONFIG_HOME="$t/config"
@@ -924,6 +924,10 @@ stay() { ps -A -o ppid= -o args= | awk -v p="$(cat "$t/fr-pid")" '$1 == p && / -
     LOPAN_FRONTEND_IDLE=3 "$t/fr-serve" > /dev/null 2>&1
 out=$(tr '\n' ' ' < "$t/fr-seen")
 check "frontends: none stays at open, one from a change in its language, none after the idle time (got: $out)" '[ "$out" = "0 1 0 " ]'
+
+# from here on leaks aren't counted: tree-sitter leaves a little behind when a pattern doesn't compile, which lopan-ts asks of it
+# on purpose (Kotlin's); in a sanitizer build its files would be shown as text
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=0"
 
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))

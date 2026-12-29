@@ -1,6 +1,6 @@
 #!/bin/sh
 # golden.sh LOPAN-CODE [update]: what lopan-code says of a fixed project, byte for byte, against what it was
-# (code/tests/golden/expected/): the index at every grain, and the remote protocol (remote.txt, and remote-delta.txt for what
+# (tests/golden/expected/): the index at every grain, and the remote protocol (remote.txt, and remote-delta.txt for what
 # changed since a version of the index). The other tests check that things are right; this one that nothing changed that was
 # not meant to: a line found or lost. What lopan makes of the index is in its own tests/golden.sh, from the same scan-def.idx.
 #
@@ -32,7 +32,7 @@ sh "$here/remote-golden.sh" "$code" "$t/remote-delta-project" delta > out/remote
 
 if [ "$mode" = update ]; then
     rm -rf "$expected" && mkdir -p "$expected" && cp out/* "$expected/"
-    echo "golden: written to code/tests/golden/expected/ ($(ls out | wc -l) files)"
+    echo "golden: written to tests/golden/expected/ ($(ls out | wc -l) files)"
     exit 0
 fi
 fails=0

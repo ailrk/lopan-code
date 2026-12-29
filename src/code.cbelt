@@ -25,7 +25,7 @@ Code_Close : own Project 'r ptr option -> unit
 Code_Changed : Project 'r ptr -> b32
 Code_Touch : Project 'r ptr -> unit
 Code_Refresh : clears Project 'r ptr 'r -> b32
-Code_Index : Project 'r ptr -> Index 'x ptr -> unit
+Code_Index : Project 'r ptr 'r -> Index 'x ptr 'x -> unit
 Code_Root : Project 'r ptr -> String8 'r
 Code_CachePath : Project 'r ptr -> Arena 's ptr -> char const ptr -> String8 's
 Code_Text : Project 'r ptr -> String8 'a -> String8 'r
@@ -54,9 +54,9 @@ Served_Make : Project 'p ptr -> b32 -> own Served 's ptr 's
 Served_Release : own Served 'r ptr option -> unit
 Served_Want : Served 'r ptr -> String8 'a -> b32 -> b32 -> clears Out 'o ptr -> b32
 Served_Stale : Served 'r ptr -> unit
-Served_Look : Served 'r ptr -> Project 'p ptr -> b32 -> b32
+Served_Look : Served 'r ptr -> Project 'p ptr 'p -> b32 -> b32
 // the index is its own from here on
-Served_Take : Served 'r ptr -> Project 'p ptr -> own Index 'x ptr -> unit
+Served_Take : Served 'r ptr -> Project 'p ptr 'p -> own Index 'x ptr -> unit
 Served_Warning : Served 'r ptr -> Arena 's ptr -> String8 's ptr -> String8 's
 Served_Into : Served 'r ptr -> Index 'x ptr -> unit
 Served_Owns : Served 'r ptr -> String8 'a -> b32

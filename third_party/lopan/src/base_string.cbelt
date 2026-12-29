@@ -4,3 +4,4 @@ Str8Unescape : Arena 'r ptr -> String8 'a -> String8 'r
 // the cells of the first character of n bytes
 unsafe Utf8Cells : u8 const ptr -> usize -> u32
 Str8PathResolve : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'r
+Str8U64 : Arena 'r ptr -> u64 -> String8 'r

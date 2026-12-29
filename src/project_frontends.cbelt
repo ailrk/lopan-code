@@ -77,6 +77,7 @@ answer_file : AnswerFile 'r 't 'c ptr -> String8 'a -> String8 'b -> usize -> us
 answer_def : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
 answer_alias : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
 answer_ref : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
+line_read : String8 'a -> Ix line
 answer_import : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
 answer_fields : String8 'a -> Fields 'a
 // nothing points into the answer afterwards

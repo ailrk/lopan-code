@@ -838,13 +838,19 @@ internal void answer_ref(AnswerFile *a, Fields *fld) {
     x->qual = fld->count > 6 ? atom(a->p, field(a->tmp, fld->v[6])) : 0;
 }
 
+#define CBELT_UNSAFE "a frontend says so: what comes from outside is what its place in the record says"
+internal u32 line_read(String8 field) {
+    return (u32)Str8ToU64(field, 10);
+}
+#undef CBELT_UNSAFE
+
 /* i LINE TARGET [FLAGS [ALIAS]] */
 internal void answer_import(AnswerFile *a, Fields *fld) {
     if (a->imp_count == a->imps.count)
         return;
     FImp *im = &a->imps.v[a->imp_count++];
     String8 flags = fld->count > 3 ? fld->v[3] : (String8){ 0 };
-    im->line = (u32)Str8ToU64(fld->v[1], 10);
+    im->line = line_read(fld->v[1]);
     im->target = interned(a->p, field(a->tmp, fld->v[2]));
     im->passed = Str8FindByte(flags, 'x') != STR8_NOT_FOUND;
     im->qualified = Str8FindByte(flags, 'q') != STR8_NOT_FOUND;

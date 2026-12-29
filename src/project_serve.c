@@ -94,9 +94,7 @@ enum {
     SENT_OF_INDEX = Idx_Nodes | Idx_Edges | Idx_Attrs | Idx_Refs
 };
 
-#define CBELT_UNSAFE                                                                                                   \
-    "the parts still to be sent are its own, and nobody holds them"                                                    \
-    "that"
+#define CBELT_UNSAFE "the parts still to be sent are its own, and nobody holds them"
 internal void serve_rest_over(Serving *st) {
     if (st->rest)
         Idx_Release(st->rest);

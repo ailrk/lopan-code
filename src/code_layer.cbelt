@@ -51,7 +51,7 @@ wanted_free : Wanted 'r -> unit
 wanted_add : Served 'r ptr -> String8 'a -> unit
 wanted_says : Wanted 'r ptr -> String8 'a -> unit
 layers_copy : Layers 'l ptr -> own Layers 's ptr 's
-making_start : Served 'r ptr -> Wanted 'r ptr -> Project 'p ptr -> own Index 'x ptr option -> unit
+making_start : Served 'r ptr -> Wanted 'r ptr -> Project 'p ptr 'p -> own Index 'x ptr option -> unit
 wanted_drop : Served 'r ptr -> u32 -> unit
 answer_note : Arena 'r ptr -> String8 'a -> String8 'r
 

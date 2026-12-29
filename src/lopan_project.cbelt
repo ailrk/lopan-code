@@ -13,6 +13,7 @@ FDef.name : String8 'r
 type FAlias ('r : region)
 FAlias.name : String8 'r
 type FImp ('r : region)
+FImp.line : Ix line
 FImp.target : String8 'r
 FImp.alias : String8 'r
 

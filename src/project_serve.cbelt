@@ -21,7 +21,7 @@ serve_rest_over : Serving 'r 'l ptr -> unit
 serve_ahead : Serving 'r 'l ptr -> unit
 serve_part : Serving 'r 'l ptr -> clears Out 'o ptr -> unit
 serve_changes : Serving 'r 'l ptr -> Index 'x ptr -> Sums 'n -> u64 -> clears Out 'o ptr -> b32
-serve_index_delta : Serving 'r 'l ptr -> Project 'r ptr -> Served 'l ptr -> String8 'a -> clears Out 'o ptr -> unit
+serve_index_delta : Serving 'r 'l ptr -> Project 'r ptr 'r -> Served 'l ptr -> String8 'a -> clears Out 'o ptr -> unit
 paints_of : Project 'r ptr -> String8 'a -> Paints 'r
 hunks_of : Project 'r ptr -> Arena 's ptr -> String8 'a -> ProjHunks 's 's
 serve_paints : Project 'r ptr -> String8 'a -> clears Out 'o ptr -> unit

@@ -1,0 +1,124 @@
+// cbelt's types for project_index.c, a part of lopan_project.c
+
+dir_hash : Index 'x ptr -> Ix node -> String8 'x
+
+// one of the names, in Matcher.names
+newtype NameAt = u32
+type GName ('r : region)
+GName.name : String8 'r
+type GNames ('s : region) ('r : region)
+type GPath ('r : region)
+GPath.key : String8 'r
+type GPaths ('s : region) ('r : region)
+type Imported ('s : region) ('r : region)
+Imported.by_base : GPaths 's 'r
+Imported.mods : GPaths 's 'r
+cmp_gname : GName 'a const ptr -> GName 'b const ptr -> 'c ptr option -> int
+cmp_gpath : GPath 'a const ptr -> GPath 'b const ptr -> 'c ptr option -> int
+gpath_first : GPaths 'a 'b -> String8 'c -> usize
+common_prefix : String8 'a -> String8 'b -> usize
+imported_make : Project 'r ptr -> Arena 't ptr -> Imported 'r 't
+mod_file : Project 'r ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt
+is_python : String8 'a -> b32
+python_likely : Project 'r ptr -> Arena 't ptr -> String8 'a -> String8 'b -> String8 'c -> usize
+python_relative : Arena 't ptr -> String8 'a -> String8 'b -> String8 't
+resolve_import : Project 'r ptr -> Arena 't ptr -> Imported 'a 'b -> FileAt -> String8 'c -> FileAt
+resolve_path : Project 'r ptr -> Arena 't ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt
+type ProjImports ('s : region) ('r : region)
+
+top_of_file : PFile 'r ptr -> PlaceAt -> b32
+held_by : PFile 'r ptr -> PlaceAt -> String8 'a -> b32
+place_id : Project 'r ptr -> PFile 'r ptr -> PlaceAt -> String8 'r
+add_edge : Index 'x ptr -> String8 'a -> String8 'b -> String8 'c -> u32 -> String8 'd -> unit
+add_file_nodes : Project 'r ptr -> Index 'x ptr -> Arena 't ptr -> PFile 'r ptr -> unit
+add_files_and_dirs : Project 'r ptr -> Index 'x ptr -> Arena 't ptr -> unit
+
+type UnclearAt ('r : region)
+UnclearAt.next : UnclearAt 'r ptr 'r option
+type UnclearDef ('r : region)
+UnclearDef.last : UnclearAt 'r
+UnclearDef.first : UnclearAt 'r ptr 'r option
+UnclearDef.newest : UnclearAt 'r ptr 'r option
+type UnclearDefs ('s : region) ('r : region)
+type UnclearFiles ('s : region) ('r : region)
+UnclearFiles.v : UnclearDefs 'r 'r ptr 'r
+type NameAts ('r : region)
+NameAts.v : NameAt ptr 'r by Atom
+type Bytes ('r : region)
+
+// 'r: the project's. 't: let go of when the index is made
+type Matcher ('r : region) ('x : region) ('t : region) where 'r != scratch, 'x != scratch, 't != scratch
+Matcher.p : Project 'r ptr 'r
+Matcher.ix : Index 'x ptr 'x
+Matcher.arena : Arena 't ptr 't
+Matcher.names : GNames 'r 't
+Matcher.name_at : NameAts 't
+Matcher.imported : Imported 'r 't
+Matcher.imp_first : Counts 't
+Matcher.imp_list : FileAts 't
+Matcher.imp_passed : Bytes 't
+Matcher.tby_first : Counts 't
+Matcher.tby_list : FileAts 't
+Matcher.unit_seen : Counts 't
+Matcher.imp_seen : Counts 't
+Matcher.reached : Counts 't
+Matcher.queue : FileAts 't
+Matcher.unclear : UnclearFiles 't 't
+Matcher.unclear_arena : Arena 't ptr 't
+Matcher.node_base : Counts 't
+Matcher.unsure : Bytes 't
+
+type SelfCallsOf ('r : region)
+// 'm: let go of after the file
+type Matching ('r : region) ('m : region)
+Matching.f : PFile 'r ptr 'r
+Matching.tmp : Arena 'm ptr 'm
+Matching.selfs : SelfCallsOf 'm
+type Mention ('r : region)
+Mention.r : PRef ptr 'r
+Mention.name : String8 'r
+Mention.qual : String8 'r
+Mention.type : String8 'r
+
+// 0: there is none
+interface_beside : Project 'r ptr -> Arena 't ptr -> FileAt -> PFile 'r ptr 'r option
+names_it : PFile 'r ptr -> String8 'a -> b32
+gather_names : Matcher 'r 'x 't ptr -> unit
+resolve_imports : Matcher 'r 'x 't ptr -> unit
+import_of : Matcher 'r 'x 't ptr -> FileAt -> u32 -> FileAt
+takes_in : Matcher 'r 'x 't ptr -> FileAt -> u32 -> b32
+find_includers : Matcher 'r 'x 't ptr -> unit
+type FileList ('r : region)
+FileList.v : FileAt ptr 'r
+unit_add : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm ptr -> FileAt -> unit
+unit_down : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm ptr -> u32 -> unit
+unit_of : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm
+node_at_line : PFile 'r ptr -> Ix line -> PlaceAt
+see_unit_and_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm -> unit
+add_def_sites : Project 'r ptr -> Index 'x ptr -> PFile 'r ptr -> unit
+find_reach : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> unit
+same_space : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> NameAt -> b32
+name_node : Matcher 'r 'x 't ptr -> NameAt -> PNode 'r ptr 'r
+outermost : Matcher 'r 'x 't ptr -> NameAt -> b32
+topmost : Matcher 'r 'x 't ptr -> NameAt -> b32
+held : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
+seen_from_outside : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
+count_candidates : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> u32
+match_through_import : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> b32
+in_this_file : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> Found
+in_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> b32
+shared_depth : String8 'a -> String8 'b -> u32
+note_unclear : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> NameAt -> unit
+say_unclear : Matcher 'r 'x 't ptr -> unit
+can_mean : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> NameAt -> String8 'a -> b32
+within_reach : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> b32
+note_unsure : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> PRef ptr -> unit
+say_unsure : Matcher 'r 'x 't ptr -> unit
+match_mention : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> PRef ptr 'r -> b32
+say_selfs : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> unit
+match_file : Matcher 'r 'x 't ptr -> FileAt -> unit
+is_leaf : PFile 'r ptr -> PlaceAt -> b32
+mark_uncommitted : Project 'r ptr -> Index 'x ptr -> unit
+add_cochanges : Project 'r ptr -> Index 'x ptr -> unit
+peak_mb : Arena 'r ptr option -> f64
+report_memory : Project 'r ptr -> Index 'x ptr -> Arena 't ptr -> unit

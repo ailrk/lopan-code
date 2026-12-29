@@ -1,0 +1,9 @@
+// cbelt's types for lopan_wire.h
+
+Wire_Waiting : Wire ptr -> b32
+Wire_Read : Wire ptr -> Arena 'r ptr -> String8 'r ptr -> String8 'r ptr -> b32
+Wire_Write : i32 -> String8 'a -> String8 'b -> unit
+// `out` has room for as many as are asked for
+Wire_Fields : Arena 'r ptr -> String8 'a -> String8 'r ptr -> u32 -> u32
+Wire_Put : clears Out 'o ptr -> String8 'a const ptr -> u32 -> unit
+Wire_Lines : String8 'a -> u32

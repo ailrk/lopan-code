@@ -10,13 +10,50 @@ ProjImport.target : String8 'r
 ProjImport.to : String8 'r
 ProjImport.line : Ix line
 
-Code_Refresh : clears Project 'r ptr -> b32
+type ProjHunk ('r : region)
+ProjHunk.old : String8 'r
+
+// 0: root is not a directory
+Code_Open : String8 'a -> String8 'b -> u32 -> own Project 's ptr 's option
+Code_Close : own Project 'r ptr option -> unit
+Code_Changed : Project 'r ptr -> b32
 Code_Touch : Project 'r ptr -> unit
+Code_Refresh : clears Project 'r ptr -> b32
+Code_Index : Project 'r ptr -> Index 'x ptr -> unit
 Code_Root : Project 'r ptr -> String8 'r
+Code_CachePath : Project 'r ptr -> Arena 's ptr -> char const ptr -> String8 's
 Code_Text : Project 'r ptr -> String8 'a -> String8 'r
+Code_Paint : Project 'r ptr -> String8 'a -> u32 ptr -> Paint ptr 'r option
+Code_Hunks : Project 'r ptr -> Arena 's ptr -> String8 'a -> u32 ptr -> ProjHunk 's ptr 's option
 Code_FileAsMapped : Project 'r ptr -> String8 'a -> String8 'b -> b32
 Code_Imports : Project 'r ptr -> Arena 's ptr -> u32 ptr -> ProjImport 's ptr 's
+Code_Missing : Project 'r ptr -> Arena 's ptr -> String8 's
+Code_KeepRunning : Project 'r ptr -> unit
+Code_EndIdle : Project 'r ptr option -> unit
+Code_FrontendsRunning : Project 'r ptr option -> u32
+Code_LastMs : Project 'r ptr -> u64
+Code_LastParsed : Project 'r ptr -> u32
+Code_FrontendCount : Project 'r ptr -> u32
+
+Git_Ask : Arena 'r ptr -> String8 'a -> String8 'b const ptr -> u32 -> String8 'c -> i32 ptr -> String8 'r
+Scan_TextMetrics : String8 'a -> u32 ptr -> u32 ptr -> unit
+Scan_TextWraps : String8 'a -> u32 -> u32
 
 // what isn't wanted is 0
 Code_Edit : Project 'r ptr -> Index 'x ptr -> String8 'a -> clears Out 'u ptr option -> clears Out 'm ptr option
     -> clears Out 'n ptr option -> b32
+
+type Served ('r : region) where 'r != scratch
+Served_Make : Project 'p ptr -> b32 -> own Served 's ptr 's
+Served_Release : own Served 'r ptr option -> unit
+Served_Want : Served 'r ptr -> String8 'a -> b32 -> b32 -> clears Out 'o ptr -> b32
+Served_Stale : Served 'r ptr -> unit
+Served_Look : Served 'r ptr -> Project 'p ptr -> b32 -> b32
+// the index is its own from here on
+Served_Take : Served 'r ptr -> Project 'p ptr -> own Index 'x ptr -> unit
+Served_Warning : Served 'r ptr -> Arena 's ptr -> String8 's ptr -> String8 's
+Served_Into : Served 'r ptr -> Index 'x ptr -> unit
+Served_Owns : Served 'r ptr -> String8 'a -> b32
+Code_Layer : String8 'a -> Index 'x ptr -> clears Out 'o ptr -> b32
+
+Code_Serve : u32 -> unit

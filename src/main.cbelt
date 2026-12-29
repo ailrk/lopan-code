@@ -1,0 +1,7 @@
+// cbelt's types for main.c
+
+// a word of the command line; empty past the last
+arg : i32 -> char ptr 'a ptr -> i32 -> String8 'a
+index_read : Index 'x ptr -> String8 'a -> unit
+cmd_layer : i32 -> char ptr 'a ptr -> i32
+cmd_scan : i32 -> char ptr 'a ptr -> i32

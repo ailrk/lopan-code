@@ -4,7 +4,7 @@
 # checked, and that is said.
 set -eu
 cd "$(dirname "$0")/.."
-files="src/lopan_edit.c"
+files="src/lopan_edit.c src/main.c src/in_here.c"
 
 lint=${CBELT_LINT:-cbelt}
 if ! command -v "$lint" >/dev/null 2>&1; then

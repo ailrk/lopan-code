@@ -109,4 +109,22 @@ Idx_PreOrder : Index 'r ptr -> Arena 's ptr -> Ix node ptr 's
 Node.line0 : Ix line
 Node.line1 : Ix line
 Ref.line : Ix line
+Idx_Drop : Index 'r ptr -> String8 'a const ptr -> u32 -> unit
+Idx_Copy : Index 'r ptr -> Index 'a ptr -> unit
+Idx_Bare : Index 'a ptr -> own Index 's ptr 's
+Idx_Repack : own Index 'a ptr -> own Index 's ptr 's
+Idx_Unclear : Index 'r ptr -> Ix node -> b32
+// of: a byte for each node; 0: all are written
+Idx_WriteOf : Index 'r ptr -> clears Out 'o ptr -> u32 -> u8 const ptr option -> unit
+Idx_WritePart : Index 'r ptr -> clears Out 'o ptr -> u32 -> u8 const ptr option -> IdxAt ptr -> u64 -> b32
+// after it the index is only written on from there
+Idx_Spare : Index 'r ptr -> IdxAt const ptr -> unit
 Index.named : String8 'r
+
+Settings_Load : unit -> unit
+Settings_Get : char const ptr -> String8 static
+Settings_Set : char const ptr -> String8 'a -> b32
+Settings_Path : Arena 'r ptr -> String8 'r
+Settings_Edit : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'c -> String8 'r
+Lopan_Home : Arena 'r ptr -> String8 'r
+Lopan_CachePath : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'c -> char const ptr -> String8 'r

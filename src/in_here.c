@@ -3,6 +3,7 @@
  * by a call. That is the page, as a browser starts no program (wasm/build.sh), and a window for tests (`just one`).
  */
 #include "code.h"
+#include "../third_party/lopan/third_party/cbelt/cbelt.h"
 
 extern CodeByCall const *Code_InHere;
 

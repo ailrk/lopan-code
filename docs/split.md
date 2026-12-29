@@ -1,6 +1,9 @@
 # Taking code out of lopan
 
-A proposal. Nothing of it is built. It is about lopan as of protocol 3.
+How it was planned, kept as it was written: lopan as of protocol 3, before the move. What came of it: the code part is this
+repository, with its history (up to the move the files were in lopan's `src/`, and for a short while in its `code/`), and what both
+need is a copy of lopan's files, in `third_party/lopan/`. A few files came from two of lopan's, `project_remote.c` and `lopan_layer.c`,
+which were cut in two; until then their history here has what stayed in lopan as well.
 
 ## The aim
 

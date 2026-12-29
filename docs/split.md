@@ -71,6 +71,9 @@ never installed.
 - **The commands that aren't the window.** `lopan scan`, `html`, `stats` and the agent
   read a project directly. Proposed: they stay in lopan and ask as the window does, so
   that each works for any source, and lopan-code needs only `serve`.
+- **Changing code from the map.** The protocol has no word for "this may be renamed,
+  moved, removed"; lopan offers it today wherever no source is named. Without such a
+  word lopan-code would lose it.
 - **Installing.** lopan's packages bring lopan-code along. Which version goes with which
   is said by the protocol's number (`hello`).
 - **Settings and saved layouts** are kept per project by lopan. Which belong to code?

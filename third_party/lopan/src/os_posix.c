@@ -332,6 +332,20 @@ void OS_MemRelease(void *ptr, usize size) {
     munmap(ptr, size);
 }
 
+/* Linux takes it at once; macOS when it needs it */
+#ifdef __linux__
+#define OS_SPARE MADV_DONTNEED
+#else
+#define OS_SPARE MADV_FREE
+#endif
+
+void OS_MemSpare(void *ptr, usize size) {
+    /* the whole pages in it */
+    usize page = page_size(), from = ((usize)ptr + page - 1) & ~(page - 1), to = ((usize)ptr + size) & ~(page - 1);
+    if (from < to)
+        madvise((void *)from, to - from, OS_SPARE);
+}
+
 String8 OS_RealPath(Arena *arena, String8 path) {
     char buf[PATH_MAX];
     char *r;

@@ -58,8 +58,7 @@ never installed.
 3. In lopan: the code part becomes a program, `lopan-code`, built beside `lopan`, and
    lopan is built and tested once without it. The tests of the code part (golden files,
    matching) go along with it.
-4. That program moves here, with its history, once the protocol has held for a release or
-   two. Before that every change to the protocol would be two commits in two projects.
+4. That program moves here, with its history, before lopan 0.11.0 is released.
 
 ## Open
 

@@ -1,7 +1,5 @@
 #include "code.h"
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "../third_party/lopan/third_party/cbelt/cbelt.h"
 
 /*
  * Layers that need the project's files (docs/layers.md): what git remembers (churn, age, owner), and the project's own
@@ -21,6 +19,10 @@
 
 #define NONE NODE_NONE
 
+Slice(Numbers, u32);
+Slice(Times, u64);
+Slice(Names, String8);
+
 /* the project's layers: lopan's own that need files, and those in .lopan/layers */
 internal Layers *layers_load(Project *p) {
     Layers *l = Table_Make();
@@ -32,9 +34,17 @@ internal Layers *layers_load(Project *p) {
     return l;
 }
 
+#define CBELT_UNSAFE "the number is held against how many there are"
+internal LayerDef *layer_at(Layers *l, u32 at) {
+    if (at >= l->count)
+        CbeltDie("no such layer");
+    return &l->v[at];
+}
+#undef CBELT_UNSAFE
+
 internal b32 is_layer(Layers *l, String8 name) {
     for (u32 i = 0; i < l->count; i++)
-        if (Str8Match(l->v[i].name, name))
+        if (Str8Match(layer_at(l, i)->name, name))
             return b_true;
     return b_false;
 }
@@ -45,14 +55,9 @@ internal String8 layer_input(Layers *l, Index *ix, Arena *arena) {
     Out all = OutMake();
     Idx_Write(ix, &all, Idx_Nodes | Idx_Edges | Idx_Attrs);
     String8 text = OutString(&all);
-    u8 *out = (u8 *)ArenaPushAlignedNoZero(arena, text.size + 1, 1);
-    usize n = 0;
+    Buf out = BufMake(arena, text.size);
     while (text.size) {
-        u8 *start = text.str;
-        String8 line = Str8Eat(&text, '\n');
-        usize len = (usize)(text.str - start);
-        if (!text.size && line.size && start[len - 1] != '\n')
-            len = line.size;
+        String8 from = text, line = Str8Eat(&text, '\n');
         b32 keep = b_true;
         if (line.size > 2 && line.str[1] == '\t' && (line.str[0] == 'a' || line.str[0] == 'e')) {
             String8 rest = Str8Skip(line, 2);
@@ -61,13 +66,11 @@ internal String8 layer_input(Layers *l, Index *ix, Arena *arena) {
             if (Str8HasPrefix(name, Str8Lit("layer:")) || Str8HasPrefix(name, Str8Lit("layer-")) || is_layer(l, name))
                 keep = b_false;
         }
-        if (keep) {
-            MemCopy(out + n, start, len);
-            n += len;
-        }
+        if (keep) /* with its line end */
+            BufStr(&out, Str8Prefix(from, from.size - text.size));
     }
     ArenaRelease(all.arena);
-    return Str8(out, n);
+    return BufDone(&out);
 }
 
 /* what a layer may depend on besides the index: where the repository is */
@@ -88,9 +91,8 @@ internal u64 repo_stamp(Arena *arena, String8 root) {
 
 /* where what a layer says is kept; empty for a project's own: neither read nor kept */
 internal String8 layer_kept_at(LayerDef *d, Project *p, Arena *arena) {
-    char file[96];
-    snprintf(file, sizeof(file), "layer-%.*s", (int)Min(d->name.size, 60), (char *)d->name.str);
-    return d->own ? Code_CachePath(p, arena, file) : Str8(0, 0);
+    String8 file = Str8Cat2(arena, Str8Lit("layer-"), Str8Prefix(d->name, 60));
+    return d->own ? Code_CachePath(p, arena, Str8CStr(arena, file)) : (String8){ 0 };
 }
 
 /* What a layer says, in `arena`, of a project whose directory is `root`, with what was kept in `path` (empty: nothing is); the
@@ -100,7 +102,7 @@ internal b32 layer_fetch(Layers *l, LayerDef *d, Index *ix, String8 root, String
     /* what the answer depends on: the project as it is (the root's hash
      * covers every file's text), the command, the repository's state. The
      * index is written out for the command only if there is no answer kept. */
-    String8 root_hash = ix->root != NONE ? ix->nodes[ix->root].hash : Str8(0, 0);
+    String8 root_hash = ix->root != NONE ? node_of(ix, ix->root)->hash : (String8){ 0 };
     String8 key =
         HashToHex(arena, HashBytes(Str8F(arena, "%.*s\n%.*s\n%llu\n%.*s", Str8Expand(root_hash), Str8Expand(d->line),
                                          (unsigned long long)repo_stamp(arena, root), Str8Expand(d->drawing))));
@@ -191,13 +193,19 @@ internal void making_free(Making *m) {
     ArenaRelease(m->arena);
 }
 
-internal void making_work(void *arg) {
-    Making *m = arg;
+/* what the thread is for */
+internal void making_make(Making *m) {
     Out why = OutMake();
     m->ok = layer_fetch(m->l, m->d, m->ix, m->root, m->path, &m->who, m->arena, &m->answer, &why);
     if (!m->ok && m->says)
         OS_EPrintF("%.*s\n", Str8Expand(OutString(&why)));
     ArenaRelease(why.arena);
+}
+
+#define CBELT_UNSAFE "two threads have it: `state` tells the second to let go of it, and that one releases it"
+internal void making_work(void *arg) {
+    Making *m = arg;
+    making_make(m);
     Idx_Release(m->ix);
     if (__atomic_exchange_n(&m->state, Making_Done, __ATOMIC_ACQ_REL) == Making_Unwanted)
         making_free(m);
@@ -211,6 +219,27 @@ internal void making_drop(Making *m) {
         making_free(m);
 }
 
+/* of this index it is made: its own until making_work lets go of it */
+internal void making_takes(Making *m, Index *ix) {
+    m->ix = ix;
+}
+
+internal void making_begin(Wanted *w, Making *m) {
+    w->making = m;
+    if (!OS_ThreadStart(making_work, m))
+        making_work(m);
+}
+
+/* taken from the layer it was made for, if it is done; else 0 */
+internal Making *making_done(Wanted *w) {
+    Making *m = w->making;
+    if (!m || __atomic_load_n(&m->state, __ATOMIC_ACQUIRE) != Making_Done)
+        return 0;
+    w->making = 0;
+    return m;
+}
+#undef CBELT_UNSAFE
+
 /* the table once more, for a thread that may outlive this one */
 internal Layers *layers_copy(Layers *l) {
     Arena *arena = ArenaAlloc(MB(16));
@@ -219,8 +248,8 @@ internal Layers *layers_copy(Layers *l) {
     c->v = PushArray(arena, LayerDef, l->count + 1);
     c->count = l->count;
     for (u32 i = 0; i < l->count; i++) {
-        LayerDef *d = &c->v[i];
-        *d = l->v[i];
+        LayerDef *d = layer_at(c, i);
+        *d = *layer_at(l, i);
         String8 *texts[] = { &d->name, &d->drawing, &d->line, &d->about, &d->low, &d->high };
         for (u32 k = 0; k < ArrayCount(texts); k++)
             *texts[k] = Str8Copy(arena, *texts[k]);
@@ -238,18 +267,23 @@ internal void making_start(Served *s, Wanted *w, Project *p, Index *ix) {
     Making *m = PushStruct(arena, Making);
     m->arena = arena;
     m->l = layers_copy(s->l);
-    m->d = Table_Find(m->l, w->name);
+    LayerDef *d = Table_Find(m->l, w->name);
+    if (!d)
+        CbeltDie("a layer is asked for that the table doesn't have");
+    m->d = d;
     m->root = Str8Copy(arena, Code_Root(p));
     m->who.family = s->quiet; /* (a script of the project's may start others) */
     m->says = !s->quiet;
     w->stale = b_false;
     m->path = layer_kept_at(m->d, p, arena);
-    m->ix = ix ? ix : Idx_Make();
-    if (!ix)
-        Code_Index(p, m->ix);
-    w->making = m;
-    if (!OS_ThreadStart(making_work, m))
-        making_work(m);
+    if (ix)
+        making_takes(m, ix);
+    else {
+        Index *made = Idx_Make();
+        Code_Index(p, made);
+        making_takes(m, made);
+    }
+    making_begin(w, m);
 }
 
 Served *Served_Make(Project *p, b32 quiet) {
@@ -262,12 +296,49 @@ Served *Served_Make(Project *p, b32 quiet) {
     return s;
 }
 
+/* what an answer has to say to whoever asked for it: the text of its first `!` line, or that there is nothing in it. A phrase
+ * the window can have in its own language, for a layer's name (warn) */
+internal String8 answer_note(Arena *arena, String8 answer) {
+    b32 any = b_false;
+    while (answer.size) {
+        String8 line = Str8Eat(&answer, '\n');
+        if (line.size > 2 && line.str[0] == '!' && (line.str[1] == '\t' || line.str[1] == ' ')) {
+            String8 note = Str8Trim(Str8Skip(line, 2));
+            return Str8Cat2(arena, Str8Lit("%.*s: "), Str8Prefix(note, Min(note.size, 200)));
+        }
+        any = any || (line.size > 2 && line.str[1] == '\t' && (line.str[0] == 'a' || line.str[0] == 'e'));
+    }
+    return any ? (String8){ 0 } : Str8Lit("%.*s: nothing to show here");
+}
+
+#define CBELT_UNSAFE "each owns its arena and what is being made for it, and cbelt follows no owner in an array"
+internal void wanted_free(Wanted w) {
+    making_drop(w.making);
+    ArenaRelease(w.arena);
+}
+
+internal void wanted_add(Served *s, String8 name) {
+    Arena *arena = ArenaAlloc(GB(4));
+    s->v[s->count++] = (Wanted){ .arena = arena, .name = Str8Copy(arena, name), .stale = b_true };
+}
+
+/* what it says from now on. What it said is gone, and only it had that */
+internal void wanted_says(Wanted *w, String8 answer) {
+    ArenaTemp t = ScratchGet(&w->arena, 1);
+    String8 name = Str8Copy(t.arena, w->name);
+    ArenaClear(w->arena);
+    w->name = Str8Copy(w->arena, name);
+    w->answer = Str8Copy(w->arena, answer);
+    w->warn = answer_note(w->arena, w->answer);
+    ScratchRelease(t);
+}
+#undef CBELT_UNSAFE
+
 void Served_Release(Served *s) {
     if (!s)
         return;
     for (u32 i = 0; i < s->count; i++) {
-        making_drop(s->v[i].making);
-        ArenaRelease(s->v[i].arena);
+        wanted_free(s->v[i]);
     }
     Table_Release(s->l);
     ArenaRelease(s->arena);
@@ -282,8 +353,7 @@ void Served_Stale(Served *s) {
 internal void wanted_drop(Served *s, u32 at) {
     Wanted w = s->v[at];
     s->changed |= w.has;
-    making_drop(w.making);
-    ArenaRelease(w.arena);
+    wanted_free(w);
     s->v[at] = s->v[--s->count];
 }
 
@@ -308,8 +378,7 @@ b32 Served_Want(Served *s, String8 name, b32 on, b32 by_user, Out *why) {
             OutStr(why, Str8Lit("too many layers are on"));
             return b_false;
         }
-        Arena *arena = ArenaAlloc(GB(4));
-        s->v[s->count++] = (Wanted){ .arena = arena, .name = Str8Copy(arena, name), .stale = b_true };
+        wanted_add(s, name);
     } else if (on && s->v[at].failed) {
         s->v[at].failed = b_false; /* asked for again: tried again */
         s->v[at].stale = b_true;
@@ -319,36 +388,17 @@ b32 Served_Want(Served *s, String8 name, b32 on, b32 by_user, Out *why) {
     return b_true;
 }
 
-/* what an answer has to say to whoever asked for it: the text of its first `!` line, or that there is nothing in it. A phrase
- * the window can have in its own language, for a layer's name (warn) */
-internal String8 answer_note(Arena *arena, String8 answer) {
-    b32 any = b_false;
-    while (answer.size) {
-        String8 line = Str8Eat(&answer, '\n');
-        if (line.size > 2 && line.str[0] == '!' && (line.str[1] == '\t' || line.str[1] == ' ')) {
-            String8 note = Str8Trim(Str8Skip(line, 2));
-            return Str8Cat2(arena, Str8Lit("%.*s: "), Str8Prefix(note, Min(note.size, 200)));
-        }
-        any = any || (line.size > 2 && line.str[1] == '\t' && (line.str[0] == 'a' || line.str[0] == 'e'));
-    }
-    return any ? Str8(0, 0) : Str8Lit("%.*s: nothing to show here");
-}
-
 /* Has any of them something new to send? project_changed: they are made again, but not begun yet: the window asks for the
  * index now, and that one can be had (Served_Take) */
 b32 Served_Look(Served *s, Project *p, b32 project_changed) {
     for (u32 i = 0; i < s->count; i++) {
         Wanted *w = &s->v[i];
         w->stale |= project_changed && (w->has || !w->failed);
-        Making *m = w->making;
-        if (m && __atomic_load_n(&m->state, __ATOMIC_ACQUIRE) == Making_Done) {
-            String8 name = Str8Copy(m->arena, w->name);
+        Making *m = making_done(w);
+        if (m) {
             b32 same = m->ok && w->has && Str8Match(m->answer, w->answer);
             if (m->ok && !same) {
-                ArenaClear(w->arena);
-                w->name = Str8Copy(w->arena, name);
-                w->answer = Str8Copy(w->arena, m->answer);
-                w->warn = answer_note(w->arena, w->answer);
+                wanted_says(w, m->answer);
                 w->has = s->changed = b_true;
             } else if (!m->ok && !w->failed) {
                 w->warn = Str8Lit("layer %.*s failed"); /* (once, and not with every change of the project) */
@@ -356,7 +406,6 @@ b32 Served_Look(Served *s, Project *p, b32 project_changed) {
             w->failed = !m->ok;
             w->stale &= w->has || !w->failed;
             making_free(m);
-            w->making = 0;
         }
         if (w->stale && !w->making && !project_changed)
             making_start(s, w, p, 0);
@@ -386,18 +435,18 @@ String8 Served_Warning(Served *s, Arena *arena, String8 *name) {
             continue;
         String8 said = Str8Copy(arena, w->warn);
         *name = Str8Copy(arena, w->name);
-        w->warn = Str8(0, 0);
+        w->warn = (String8){ 0 };
         if (w->failed && !w->has)
             wanted_drop(s, i);
         return said;
     }
-    return Str8(0, 0);
+    return (String8){ 0 };
 }
 
 /* into an index to be sent: which layers can be asked for, and what those say that were */
 void Served_Into(Served *s, Index *ix) {
     for (u32 i = 0; i < s->l->count; i++) {
-        LayerDef *d = &s->l->v[i];
+        LayerDef *d = layer_at(s->l, i);
         if (Table_ByIndex(d))
             continue;
         Wanted *w = 0;
@@ -406,7 +455,9 @@ void Served_Into(Served *s, Index *ix) {
                 w = &s->v[k];
         Table_Say(d, ix, !w);
         if (w)
+#define CBELT_UNSAFE "nobody is told why: what 0 clears can't be seen"
             Table_Take(d, ix, w->answer, 0);
+#undef CBELT_UNSAFE
     }
     Idx_LinkAttrs(ix);
 }
@@ -427,13 +478,18 @@ b32 Served_Owns(Served *s, String8 name) {
 typedef struct {
     u32 node, commit;
 } Touch;
+Slice(TouchSlice, Touch);
+GrowingArray(Touches, TouchSlice, Touch);
 typedef struct {
-    Touch *touches;
-    u32 touch_count;
-    u64 *when;
-    String8 *who;
-    u32 commit_count; /* per commit: seconds since 1970, author */
-    b32 shallow;      /* a repository was cloned without its past */
+    u64 when; /* seconds since 1970 */
+    String8 who;
+} Commit;
+Slice(CommitSlice, Commit);
+GrowingArray(Commits, CommitSlice, Commit);
+typedef struct {
+    Touches touches;
+    Commits commits;
+    b32 shallow; /* a repository was cloned without its past */
 } History;
 
 internal History history(Index *ix, Arena *arena) {
@@ -444,13 +500,13 @@ internal History history(Index *ix, Arena *arena) {
     {
         String8 ask[] = { Str8Lit("rev-parse"), Str8Lit("--is-inside-work-tree") };
         i32 code;
-        Git_Ask(arena, Str8Lit("."), ask, ArrayCount(ask), Str8(0, 0), &code);
+        Git_Ask(arena, Str8Lit("."), ask, ArrayCount(ask), (String8){ 0 }, &code);
         if (code == 0)
-            repos[repo_count++] = Str8(0, 0);
+            repos[repo_count++] = (String8){ 0 };
     }
     if (!repo_count) {
         for (u32 i = 0; i < ix->node_count && repo_count < ArrayCount(repos); i++) {
-            Node *n = &ix->nodes[i];
+            Node *n = node_of(ix, i);
             if (n->kind_id != Kind_Dir || n->depth < 1 || n->depth > 3)
                 continue;
             b32 inside = b_false;
@@ -463,7 +519,6 @@ internal History history(Index *ix, Arena *arena) {
                 repos[repo_count++] = n->id;
         }
     }
-    u32 touch_cap = 0, commit_cap = 0;
     for (u32 r = 0; r < repo_count; r++) {
         String8 where = repos[r].size ? repos[r] : Str8Lit(".");
         String8 ask[] = {
@@ -472,13 +527,13 @@ internal History history(Index *ix, Arena *arena) {
             Str8Lit("."),
         };
         i32 code;
-        String8 log = Git_Ask(arena, where, ask, ArrayCount(ask), Str8(0, 0), &code);
+        String8 log = Git_Ask(arena, where, ask, ArrayCount(ask), (String8){ 0 }, &code);
         if (code != 0)
             continue;
         {
             String8 shallow[] = { Str8Lit("rev-parse"), Str8Lit("--is-shallow-repository") };
             i32 sc;
-            if (Str8HasPrefix(Str8Trim(Git_Ask(arena, where, shallow, ArrayCount(shallow), Str8(0, 0), &sc)),
+            if (Str8HasPrefix(Str8Trim(Git_Ask(arena, where, shallow, ArrayCount(shallow), (String8){ 0 }, &sc)),
                               Str8Lit("true")))
                 h.shallow = b_true;
         }
@@ -489,37 +544,15 @@ internal History history(Index *ix, Arena *arena) {
             if (line.str[0] == 1) {
                 line = Str8Skip(line, 1);
                 String8 t = Str8Eat(&line, '\t');
-                if (h.commit_count == commit_cap) {
-                    u32 cap = commit_cap ? commit_cap * 2 : 1024;
-                    u64 *w = PushArray(arena, u64, cap);
-                    String8 *a = PushArray(arena, String8, cap);
-                    if (h.commit_count) {
-                        MemCopy(w, h.when, sizeof(u64) * h.commit_count);
-                        MemCopy(a, h.who, sizeof(String8) * h.commit_count);
-                    }
-                    h.when = w;
-                    h.who = a;
-                    commit_cap = cap;
-                }
-                h.when[h.commit_count] = Str8ToU64(t, 10);
-                h.who[h.commit_count++] = line;
+                CommitsPush(arena, &h.commits, (Commit){ Str8ToU64(t, 10), line });
                 continue;
             }
-            if (!h.commit_count)
+            if (!h.commits.count)
                 continue;
             u32 at = Idx_Find(ix, repos[r].size ? Str8PathJoin(arena, repos[r], line) : line);
             if (at == NONE)
                 continue;
-            if (h.touch_count == touch_cap) {
-                u32 cap = touch_cap ? touch_cap * 2 : 4096;
-                Touch *t = PushArray(arena, Touch, cap);
-                if (h.touch_count)
-                    MemCopy(t, h.touches, sizeof(Touch) * h.touch_count);
-                h.touches = t;
-                touch_cap = cap;
-            }
-            h.touches[h.touch_count].node = at;
-            h.touches[h.touch_count++].commit = h.commit_count - 1;
+            TouchesPush(arena, &h.touches, (Touch){ .node = at, .commit = h.commits.count - 1 });
         }
     }
     return h;
@@ -527,13 +560,13 @@ internal History history(Index *ix, Arena *arena) {
 
 /* too little of the past to say anything from: said, and nothing else is */
 internal b32 history_thin(History *h, Out *out) {
-    if (h->commit_count >= 3)
+    if (h->commits.count >= 3)
         return b_false;
     if (h->shallow)
         OutStr(out,
                Str8Lit("!\tthe repository was cloned without its history: nothing to go by. `git fetch --unshallow` "
                        "brings it\n"));
-    else if (!h->commit_count)
+    else if (!h->commits.count)
         OutStr(out, Str8Lit("!\tno git history here\n"));
     else
         OutStr(out, Str8Lit("!\ttoo little git history to go by\n"));
@@ -548,15 +581,15 @@ internal void layer_churn(Index *ix, Out *out) {
         ArenaRelease(arena);
         return;
     }
-    u32 *count = PushArray(arena, u32, ix->node_count + 1);
-    for (u32 i = 0; i < h.touch_count; i++)
-        count[h.touches[i].node]++;
+    Numbers count = NumbersMake(arena, ix->node_count);
+    for (u32 i = 0; i < h.touches.count; i++)
+        count.v[h.touches.v[i].node]++;
     for (u32 i = 0; i < ix->node_count; i++) {
-        if (!count[i])
+        if (!count.v[i])
             continue;
         OutStr(out, Str8Lit("a\t"));
-        OutField(out, ix->nodes[i].id);
-        OutF(out, "\tchurn\t%u\n", count[i]);
+        OutField(out, node_of(ix, i)->id);
+        OutF(out, "\tchurn\t%u\n", count.v[i]);
     }
     ArenaRelease(arena);
 }
@@ -571,24 +604,32 @@ internal void layer_age(Index *ix, Out *out) {
         ArenaRelease(arena);
         return;
     }
-    u64 *last = PushArray(arena, u64, ix->node_count + 1), newest = 0;
-    for (u32 i = 0; i < h.commit_count; i++)
-        if (h.when[i] > newest)
-            newest = h.when[i];
-    for (u32 i = 0; i < h.touch_count; i++) {
-        u64 t = h.when[h.touches[i].commit];
-        if (t > last[h.touches[i].node])
-            last[h.touches[i].node] = t;
+    Times last = TimesMake(arena, ix->node_count);
+    u64 newest = 0;
+    for (u32 i = 0; i < h.commits.count; i++)
+        if (h.commits.v[i].when > newest)
+            newest = h.commits.v[i].when;
+    for (u32 i = 0; i < h.touches.count; i++) {
+        u64 t = h.commits.v[h.touches.v[i].commit].when;
+        if (t > last.v[h.touches.v[i].node])
+            last.v[h.touches.v[i].node] = t;
     }
     for (u32 i = 0; i < ix->node_count; i++) {
-        if (!last[i])
+        if (!last.v[i])
             continue;
         OutStr(out, Str8Lit("a\t"));
-        OutField(out, ix->nodes[i].id);
-        OutF(out, "\tage\t%llu\n", (unsigned long long)((newest - last[i]) / 86400));
+        OutField(out, node_of(ix, i)->id);
+        OutF(out, "\tage\t%llu\n", (unsigned long long)((newest - last.v[i]) / 86400));
     }
     ArenaRelease(arena);
 }
+
+/* the values of one key */
+#define CBELT_UNSAFE "first has one more than there are keys, and the last says where the list ends"
+internal Numbers bucket_of(Buckets b, u32 key) {
+    return (Numbers){ .count = b.first[key + 1] - b.first[key], .v = b.list + b.first[key] };
+}
+#undef CBELT_UNSAFE
 
 /* owner: who changed each file in the most commits. A kind: the seven
  * names with the most files, and "others". */
@@ -600,63 +641,63 @@ internal void layer_owner(Index *ix, Out *out) {
         return;
     }
     /* authors, numbered */
-    String8 *names = PushArray(arena, String8, h.commit_count + 1);
-    u32 *author = PushArray(arena, u32, h.commit_count + 1), name_count = 0;
-    for (u32 i = 0; i < h.commit_count; i++) {
+    Names names = NamesMake(arena, h.commits.count);
+    Numbers author = NumbersMake(arena, h.commits.count);
+    u32 name_count = 0;
+    for (u32 i = 0; i < h.commits.count; i++) {
         u32 k = 0;
-        while (k < name_count && !Str8Match(names[k], h.who[i]))
+        while (k < name_count && !Str8Match(names.v[k], h.commits.v[i].who))
             k++;
         if (k == name_count)
-            names[name_count++] = h.who[i];
-        author[i] = k;
+            names.v[name_count++] = h.commits.v[i].who;
+        author.v[i] = k;
     }
     /* per file, the author with the most touches: touches are sorted by (node, author) and counted in runs */
     u32 n = ix->node_count;
-    u32 *touch_node = PushArray(arena, u32, h.touch_count + 1),
-        *touch_author = PushArray(arena, u32, h.touch_count + 1);
-    for (u32 i = 0; i < h.touch_count; i++) {
-        touch_node[i] = h.touches[i].node;
-        touch_author[i] = author[h.touches[i].commit];
+    Numbers touch_node = NumbersMake(arena, h.touches.count), touch_author = NumbersMake(arena, h.touches.count);
+    for (u32 i = 0; i < h.touches.count; i++) {
+        touch_node.v[i] = h.touches.v[i].node;
+        touch_author.v[i] = author.v[h.touches.v[i].commit];
     }
-    Buckets touches = Bucket(arena, touch_node, touch_author, h.touch_count, n);
-    u32 *first = touches.first, *by = touches.list;
-    u32 *owner = PushArray(arena, u32, n + 1), *files = PushArray(arena, u32, name_count + 1);
-    u32 *tally = PushArray(arena, u32, name_count + 1);
+    Buckets touches = Bucket(arena, touch_node.v, touch_author.v, (u32)h.touches.count, n);
+    Numbers owner = NumbersMake(arena, n), files = NumbersMake(arena, name_count);
+    Numbers tally = NumbersMake(arena, name_count);
     for (u32 i = 0; i < n; i++) {
-        owner[i] = NONE;
-        if (first[i] == first[i + 1])
+        owner.v[i] = NONE;
+        Numbers by = bucket_of(touches, i);
+        if (!by.count)
             continue;
         u32 best = NONE;
-        for (u32 k = first[i]; k < first[i + 1]; k++) {
-            tally[by[k]]++;
-            if (best == NONE || tally[by[k]] > tally[best])
-                best = by[k];
+        for (u32 k = 0; k < by.count; k++) {
+            tally.v[by.v[k]]++;
+            if (best == NONE || tally.v[by.v[k]] > tally.v[best])
+                best = by.v[k];
         }
-        for (u32 k = first[i]; k < first[i + 1]; k++)
-            tally[by[k]] = 0;
-        owner[i] = best;
-        files[best]++;
+        for (u32 k = 0; k < by.count; k++)
+            tally.v[by.v[k]] = 0;
+        owner.v[i] = best;
+        files.v[best]++;
     }
     /* the seven with the most files keep their names */
-    u8 *top = PushArray(arena, u8, name_count + 1);
+    Numbers top = NumbersMake(arena, name_count);
     for (u32 pick = 0; pick < 7; pick++) {
         u32 best = NONE;
         for (u32 k = 0; k < name_count; k++)
-            if (!top[k] && files[k] && (best == NONE || files[k] > files[best]))
+            if (!top.v[k] && files.v[k] && (best == NONE || files.v[k] > files.v[best]))
                 best = k;
         if (best == NONE)
             break;
-        top[best] = 1;
+        top.v[best] = 1;
     }
     /* the most files first, so the colours are given in that order */
     for (u32 pass = 0; pass < 2; pass++) {
         for (u32 i = 0; i < n; i++) {
-            if (owner[i] == NONE || (pass == 0) != (top[owner[i]] != 0))
+            if (owner.v[i] == NONE || (pass == 0) != (top.v[owner.v[i]] != 0))
                 continue;
             OutStr(out, Str8Lit("a\t"));
-            OutField(out, ix->nodes[i].id);
+            OutField(out, node_of(ix, i)->id);
             OutStr(out, Str8Lit("\towner\t"));
-            OutField(out, pass == 0 ? names[owner[i]] : Str8Lit("others"));
+            OutField(out, pass == 0 ? names.v[owner.v[i]] : Str8Lit("others"));
             OutStr(out, Str8Lit("\n"));
         }
     }

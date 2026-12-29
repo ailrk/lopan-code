@@ -33,8 +33,6 @@ Edit.now : String8 'r
 Edit.stale : Str8Array 'r 'r
 Edit.unimportable : String8 'r
 
-node_of : Index 'r ptr -> Ix node -> Node 'r ptr 'r
-ref_of : Index 'r ptr -> Ix ref -> Ref 'r ptr 'r
 fail : Edit 'r ptr -> char const ptr -> String8 'a -> b32
 literal : char const ptr 'a -> String8 'a
 is_kind : Node 'r const ptr -> char const ptr -> b32

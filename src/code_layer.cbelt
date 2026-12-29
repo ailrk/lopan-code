@@ -1,0 +1,74 @@
+// cbelt's types for code_layer.c
+
+type Numbers ('r : region)
+type Times ('r : region)
+type Names ('s : region) ('r : region)
+
+layers_load : Project 'p ptr -> own Layers 's ptr 's
+layer_at : Layers 'l ptr -> u32 -> LayerDef 'l ptr 'l
+is_layer : Layers 'l ptr -> String8 'a -> b32
+layer_input : Layers 'l ptr -> Index 'x ptr -> Arena 'r ptr -> String8 'r
+repo_stamp : Arena 'r ptr -> String8 'a -> u64
+layer_kept_at : LayerDef 'l ptr -> Project 'p ptr -> Arena 'r ptr -> String8 'r
+// message: 0, if nobody is to be told why
+layer_fetch : Layers 'l ptr -> LayerDef 'l ptr -> Index 'x ptr -> String8 'a -> String8 'b -> OS_Running ptr
+    -> Arena 'r ptr -> String8 'r ptr -> clears Out 'm ptr option -> b32
+
+// One layer being made. The index is its own, too, till making_work lets go of it: only then may it be freed
+type Making ('r : region) where 'r != scratch
+Making.arena : own Arena 'r ptr 'r
+Making.l : own Layers 'r ptr 'r
+Making.d : LayerDef 'r ptr 'r
+Making.ix : Index 'r ptr 'r
+Making.root : String8 'r
+Making.path : String8 'r
+Making.answer : String8 'r
+
+// Its arena and what is being made are its own. They aren't called so here, as cbelt follows no owner in an array:
+// wanted_free sees to it
+type Wanted ('r : region) where 'r != scratch
+Wanted.arena : Arena 'r ptr 'r
+Wanted.name : String8 'r
+Wanted.answer : String8 'r
+Wanted.making : Making 'r ptr 'r option
+Wanted.warn : String8 'r
+Wanted.warn_arg : String8 'r
+Served.l : own Layers 'r ptr 'r
+Served.root : String8 'r
+Served.arena : own Arena 'r ptr 'r
+Served.v : Wanted 'r ptr 'r
+
+making_free : own Making 'm ptr -> unit
+making_make : Making 'm ptr -> unit
+making_work : own Making 'm ptr -> unit
+// the thread may still be at work on it: the last of the two lets go of it
+making_drop : own Making 'm ptr option -> unit
+// it is the thread's and the layer's from here on
+making_begin : Wanted 'r ptr -> own Making 'm ptr -> unit
+making_takes : Making 'm ptr -> own Index 'x ptr -> unit
+making_done : Wanted 'r ptr -> own Making 's ptr 's option
+wanted_free : Wanted 'r -> unit
+wanted_add : Served 'r ptr -> String8 'a -> unit
+wanted_says : Wanted 'r ptr -> String8 'a -> unit
+layers_copy : Layers 'l ptr -> own Layers 's ptr 's
+making_start : Served 'r ptr -> Wanted 'r ptr -> Project 'p ptr -> own Index 'x ptr option -> unit
+wanted_drop : Served 'r ptr -> u32 -> unit
+answer_note : Arena 'r ptr -> String8 'a -> String8 'r
+
+type Touch
+Touch.node : Ix node
+type TouchSlice ('r : region)
+type Touches ('r : region)
+type Commit ('r : region)
+Commit.who : String8 'r
+type CommitSlice ('s : region) ('r : region)
+type Commits ('s : region) ('r : region)
+type History ('r : region)
+History.touches : Touches 'r
+History.commits : Commits 'r 'r
+history : Index 'x ptr -> Arena 'r ptr -> History 'r
+history_thin : History 'r ptr -> clears Out 'o ptr -> b32
+bucket_of : Buckets 'r -> u32 -> Numbers 'r
+layer_churn : Index 'x ptr -> clears Out 'o ptr -> unit
+layer_age : Index 'x ptr -> clears Out 'o ptr -> unit
+layer_owner : Index 'x ptr -> clears Out 'o ptr -> unit

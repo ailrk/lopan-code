@@ -86,20 +86,6 @@ internal b32 is_kind(Node const *n, char const *k) {
     return Str8Match(n->kind, literal(k));
 }
 
-/* a node of the index, and a mention, by their numbers: the index has no count beside these arrays, so it is asked here */
-#define CBELT_UNSAFE "the number is held against how many there are"
-internal Node *node_of(Index *ix, u32 at) {
-    if (at >= ix->node_count)
-        CbeltDie("no such node");
-    return &ix->nodes[at];
-}
-internal Ref *ref_of(Index *ix, u32 at) {
-    if (at >= ix->ref_count)
-        CbeltDie("no such mention");
-    return &ix->refs[at];
-}
-#undef CBELT_UNSAFE
-
 internal u32 file_of(Index *ix, u32 at) {
     for (; at != NONE; at = node_of(ix, at)->parent) {
         if (is_kind(node_of(ix, at), "file"))

@@ -4,6 +4,11 @@
 // was: nothing from before is good after it
 type Project ('r : region) where 'r != scratch
 
+node_of : Index 'x ptr -> Ix node -> Node 'x ptr 'x
+ref_of : Index 'x ptr -> Ix ref -> Ref 'x ptr 'x
+edge_of : Index 'x ptr -> Ix edge -> Edge 'x ptr 'x
+attr_of : Index 'x ptr -> u32 -> Attr 'x ptr 'x
+
 type ProjImport ('r : region)
 ProjImport.from : String8 'r
 ProjImport.target : String8 'r

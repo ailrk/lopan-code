@@ -18,6 +18,29 @@
 #include "lopan_table.h"
 #include "lopan_wire.h"
 
+/* a node of the index, and a mention, an edge, an attribute, each by its number: the index has no count beside these arrays, so
+ * it is asked here */
+static inline Node *node_of(Index *ix, u32 at) {
+    if (at >= ix->node_count)
+        CbeltDie("no such node");
+    return &ix->nodes[at];
+}
+static inline Ref *ref_of(Index *ix, u32 at) {
+    if (at >= ix->ref_count)
+        CbeltDie("no such mention");
+    return &ix->refs[at];
+}
+static inline Edge *edge_of(Index *ix, u32 at) {
+    if (at >= ix->edge_count)
+        CbeltDie("no such edge");
+    return &ix->edges[at];
+}
+static inline Attr *attr_of(Index *ix, u32 at) {
+    if (at >= ix->attr_count)
+        CbeltDie("no such attribute");
+    return &ix->attrs[at];
+}
+
 typedef struct Project Project;
 
 Project *Code_Open(String8 root, String8 grain,

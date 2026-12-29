@@ -29,7 +29,9 @@ in a program of its own, `lopan-code`, which lopan talks to as it does to every 
 | `lang/i18n`, the fonts | lopan |
 | `lopan_group.c`: parts of a big directory, found from the edges | open: it needs only edges, so any source could profit |
 | `lopan_index.c` (the map format), `base_*`, `os_*` | both need them, see below |
-| layout, layers, labels, trail, pager, inbox, everything `view_*` | lopan |
+| `lopan_layer.c`: churn, age and owner, which read git | lopan-code |
+| `lopan_layer.c`: the table of layers and their drawing | lopan |
+| layout, labels, trail, pager, inbox, everything `view_*` | lopan |
 
 ## What has to stay true
 
@@ -37,8 +39,11 @@ in a program of its own, `lopan-code`, which lopan talks to as it does to every 
 2. It is no slower to open, or to follow a change, so that anybody would notice.
 3. lopan builds, and its tests pass, without lopan-code being there. Without it a
    directory is refused with a sentence that says what is missing.
-4. lopan never asks whether a map is of code. A source says what it can do.
+4. lopan never asks whether a map is of code. A source says what it can do, layers of
+   its own included.
 5. A project on another machine opens as before.
+6. The protocol's number stays 3: what is new are optional fields, and a released lopan
+   goes on working with them.
 
 The third is what keeps the others honest. It needs a source made for tests, in lopan,
 that says everything the protocol can say; `tests/fake-source.sh` is its beginning. It is
@@ -48,9 +53,11 @@ never installed.
 
 1. In lopan: a directory on this machine is opened through the protocol, by `lopan serve`.
    What the window reaches around the protocol shows here, and is put into it or dropped.
+   Measured before and after on a big project: opening, a saved file until it shows, memory.
 2. In lopan: the test source covers the whole protocol, and the tests of the window use it.
 3. In lopan: the code part becomes a program, `lopan-code`, built beside `lopan`, and
-   lopan is built and tested once without it.
+   lopan is built and tested once without it. The tests of the code part (golden files,
+   matching) go along with it.
 4. That program moves here, with its history, once the protocol has held for a release or
    two. Before that every change to the protocol would be two commits in two projects.
 
@@ -62,7 +69,8 @@ never installed.
 - **The browser.** lopan on a web page can't start a program. There both are built into
   one, so lopan-code has to be usable as a library, too, behind the same questions.
 - **The commands that aren't the window.** `lopan scan`, `html`, `stats` and the agent
-  read a project directly. Do they ask lopan-code, or move here?
+  read a project directly. Proposed: they stay in lopan and ask as the window does, so
+  that each works for any source, and lopan-code needs only `serve`.
 - **Installing.** lopan's packages bring lopan-code along. Which version goes with which
   is said by the protocol's number (`hello`).
 - **Settings and saved layouts** are kept per project by lopan. Which belong to code?

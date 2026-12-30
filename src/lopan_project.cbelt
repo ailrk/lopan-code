@@ -64,6 +64,7 @@ PFile.paint_packed : String8 'r
 type FrontExt ('r : region)
 FrontExt.ext : String8 'r
 FrontExt.space : String8 'r
+FrontExt.if_cpp : String8 'r
 FrontExt.cmd : FrontAt
 type FrontExts ('s : region) ('r : region)
 type FrontExtArray ('s : region) ('r : region)

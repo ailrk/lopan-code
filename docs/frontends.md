@@ -27,9 +27,17 @@ ts    names=javascript lopan-ts typescript
 py    my-python-frontend --fast
 ```
 
-Words before the command (`serve`, `names=X`, `reach=project`) say how
+Words before the command (`serve`, `names=X`, `reach=project`, `cplusplus=cpp`) say how
 lopan treats the frontend; they're explained below and in the table
 itself.
+
+A `.h` can be C or C++, and its own text says which: `cplusplus=cpp` in its
+line has it read as a `.cpp` is if it holds what no C header does (`class X
+{`, `namespace X {`, `template <`, `public:`, `using X`, `virtual`, `const X
+&`, `X::y`, `#include <string>`). What stands in a comment, a string or an
+`#if` that asks for `__cplusplus` doesn't count, and a file with
+`@interface` is Objective-C. Who includes it doesn't matter, so a change in
+one file never changes how another is read.
 
 The language directory is `$LOPAN_HOME`, else `lang/` next to the `lopan`
 program, else `../share/lopan` from it. A command without a slash is

@@ -2,7 +2,17 @@
 
 front_serve : Project 'r ptr -> FrontCmd 'r ptr -> unit
 load_frontends : Project 'r ptr -> unit
-front_for : Project 'r ptr -> String8 'a -> String8 'r ptr -> u32 ptr -> FrontAt option
+type HeaderRead ('a : region)
+HeaderRead.text : String8 'a
+has_text : String8 'a -> String8 'b -> b32
+word_byte : u8 -> b32
+word_kind : String8 'a -> WordKind
+past_quiet : String8 'a -> usize -> usize
+header_directive : HeaderRead 'a ptr -> b32
+cpp_sign : HeaderRead 'a ptr -> WordKind -> u8 -> b32
+has_cpp_sign : String8 'a -> b32
+is_cplusplus : String8 'a -> b32
+front_for : Project 'r ptr -> String8 'a -> String8 'b -> String8 'r ptr -> u32 ptr -> FrontAt option
 cmp_fdef : FDef 'a const ptr -> FDef 'b const ptr -> 'c ptr option -> int
 cmp_paint : Paint const ptr -> Paint const ptr -> 'c ptr option -> int
 cmp_pref : PRef const ptr -> PRef const ptr -> 'c ptr option -> int

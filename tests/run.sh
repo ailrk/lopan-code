@@ -1115,6 +1115,31 @@ printf 'template <class T> int one(T t) {\n    return 1;\n}\ntemplate <class T> 
 got=$(awk -F'\t' '$1 == "n" && $4 == "fn" { sub(/.*#/, "", $2); print $2 " " $6 "-" $7 }' "$t/cabove.idx" | sort | tr '\n' ',')
 check "C++: templates one right under the other each have a box (got: $got)" '[ "$got" = "one 1-3,three 7-9,two 4-6," ]'
 
+# a .h is C++ if its own text says so, and C if not: also one that speaks to both, and Objective-C
+mkdir -p "$t/ch"
+hdr() { printf '%b' "$2" > "$t/ch/$1.h"; }
+hdr y_class '#ifndef Y\n#define Y\nclass X {\n    int a;\n    int f() { return a; }\n};\n#endif\n'
+hdr y_public 'struct X {\npublic:\n    int f();\n};\n'
+hdr y_space 'namespace a {\nint f();\n}\n'
+hdr y_template 'template <class T> T f(T a);\n'
+hdr y_include '#ifndef Y\n#define Y\n#include <string>\nstruct X;\n#endif\n'
+hdr y_name 'int f(std::string a);\n'
+hdr y_ref 'int f(const X &a);\n'
+hdr y_enum 'enum class X { A };\n'
+hdr y_in_if '#if FEATURE\nclass EXPORT X : Y {\n};\n#endif\n'
+hdr n_both '#ifdef __cplusplus\n#include <string>\nnamespace a { class X {}; }\nextern "C" {\n#endif\nint f(void);\n#ifdef __cplusplus\n}\n#endif\n'
+hdr n_elif '#if A\nint a;\n#elif defined(__cplusplus)\nclass X {};\n#endif\n'
+hdr n_quiet '/* class X { */\n// namespace a {\nstatic const char *s = "template <class T> \\" class X { ";\n#define M(x) class X { x }; \\\n    namespace a {\nint f(void);\n'
+hdr n_names 'struct class *class;\nstruct namespace { int private : 1, public : 2; };\nint template, using, virtual;\nint f(struct class *class, int this);\n'
+hdr n_asm 'static inline void f(int a) { __asm__("nop" :: "r"(a)); }\n'
+hdr n_objc '#import <X/X.h>\n@class Y;\n@interface X : Y\n@public\n- (void)public:(int)a class:(int)b;\n+ (X *)f:(const X &)a;\n@end\n'
+for h in "$t"/ch/*.h; do # read as C++ a function in a struct is a method, as C it isn't
+    printf '\nstruct Probe {\n    int probe() { return 0; }\n};\n' >> "$h"
+done
+"$code" scan "$t/ch" > "$t/ch.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "n" && $4 == "method" && $8 == "probe" { sub(/\.h#.*/, "", $2); print $2 }' "$t/ch.idx" | sort | tr '\n' ',')
+check "a .h is C++ by its own text (got: $got)" '[ "$got" = "y_class,y_enum,y_in_if,y_include,y_name,y_public,y_ref,y_space,y_template," ]'
+
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))
 

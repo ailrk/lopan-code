@@ -20,9 +20,12 @@
 #                   that defines what it declares.
 #   reach=directory imports, and the files of the same directory (a Java or
 #                   Kotlin package, an OCaml library).
+#   cplusplus=EXT   a file whose own text is C++ (class X {, namespace,
+#                   template <, public:, X::y, #include <string>) is read as
+#                   one with the extension EXT is.
 
 c     serve reach=project lopan-ts c
-h     serve reach=project lopan-ts c
+h     serve reach=project cplusplus=cpp lopan-ts c
 js    serve lopan-ts javascript
 mjs   serve lopan-ts javascript
 cjs   serve lopan-ts javascript

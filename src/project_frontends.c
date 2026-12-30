@@ -38,10 +38,11 @@ internal void load_frontends(Project *p) {
          *                  the command's last word (TypeScript, JavaScript)
          *   reach=project  a name may mean a definition in any file of the
          *                  language, not only in files reached by imports
-         *                  (C: a header does not import the file that defines) */
+         *                  (C: a header does not import the file that defines)
+         *   cplusplus=EXT  a file whose own text is C++ is read as those with the extension EXT are (.h) */
         b32 serves = b_false;
         u32 reach = Reach_Imports;
-        String8 space = { 0 };
+        String8 space = { 0 }, if_cpp = { 0 };
         for (;;) {
             usize k = 0;
             while (k < cmd.size && cmd.str[k] != ' ' && cmd.str[k] != '\t')
@@ -51,6 +52,8 @@ internal void load_frontends(Project *p) {
                 serves = b_true;
             else if (Str8HasPrefix(word, Str8Lit("names=")))
                 space = Str8Skip(word, 6);
+            else if (Str8HasPrefix(word, Str8Lit("cplusplus=")))
+                if_cpp = Str8Skip(word, 10);
             else if (Str8Match(word, Str8Lit("reach=project")))
                 reach = Reach_Project;
             else if (Str8Match(word, Str8Lit("reach=directory")))
@@ -97,20 +100,250 @@ internal void load_frontends(Project *p) {
             SetCounted(fc.argv, fc.argc, argv);
             FrontCmdArrayPush(arena, &cmds, fc);
         }
-        FrontExtArrayPush(arena, &exts, (FrontExt){ .ext = ext, .space = space, .reach = reach, .cmd = c });
+        FrontExtArrayPush(arena, &exts,
+                          (FrontExt){ .ext = ext, .space = space, .reach = reach, .cmd = c, .if_cpp = if_cpp });
     }
     SetCounted(p->exts, p->ext_count, exts);
     SetCounted(p->cmds, p->cmd_count, cmds);
 }
 
-internal FrontAt front_for(Project *p, String8 path, String8 *space, u32 *reach) {
-    String8 ext = ext_of(path);
+/* ---- is a .h C++? Its own text says so, or it is taken for C ---- */
+
+typedef enum {
+    Word_Other,  /* a name, a number, anything not below */
+    Word_Name,   /* a name that is none of these: */
+    Word_Class,  /* class */
+    Word_Space,  /* namespace */
+    Word_Templ,  /* template */
+    Word_Access, /* public, private, protected */
+    Word_Verb,   /* using, virtual */
+    Word_Enum,   /* enum */
+    Word_Const,  /* const */
+    Word_Begins, /* ; { } and the text's start: a declaration can begin after it */
+    Word_Closes, /* ) */
+    Word_Colon,  /* : (one can begin after it, too) */
+} WordKind;
+
+/* what is read of a header: where, and what came before */
+typedef struct {
+    String8 text;
+    usize at;
+    WordKind last[3]; /* the words before, the newest first */
+    u32 depth;        /* of #if */
+    u32 cpp_depth; /* the depth of an #if that asks for __cplusplus, 0: in none. What stands there is no sign: C headers have it */
+    b32 guarded; /* the outermost #if is the header's guard against a second reading */
+    b32 any_if;
+} HeaderRead;
+
+internal b32 has_text(String8 s, String8 what) {
+    for (usize i = 0; i + what.size <= s.size; i++) {
+        if (s.str[i] == what.str[0] && Str8HasPrefix(Str8Skip(s, i), what))
+            return b_true;
+    }
+    return b_false;
+}
+
+internal b32 word_byte(u8 c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+internal WordKind word_kind(String8 w) {
+    switch (w.str[0]) {
+    case 'c':
+        return Str8Match(w, Str8Lit("class")) ? Word_Class : Str8Match(w, Str8Lit("const")) ? Word_Const : Word_Name;
+    case 'n':
+        return Str8Match(w, Str8Lit("namespace")) ? Word_Space : Word_Name;
+    case 't':
+        return Str8Match(w, Str8Lit("template")) ? Word_Templ : Word_Name;
+    case 'e':
+        return Str8Match(w, Str8Lit("enum")) ? Word_Enum : Word_Name;
+    case 'u':
+        return Str8Match(w, Str8Lit("using")) ? Word_Verb : Word_Name;
+    case 'v':
+        return Str8Match(w, Str8Lit("virtual")) ? Word_Verb : Word_Name;
+    case 'p': {
+        b32 access =
+            Str8Match(w, Str8Lit("public")) || Str8Match(w, Str8Lit("private")) || Str8Match(w, Str8Lit("protected"));
+        return access ? Word_Access : Word_Name;
+    }
+    default:
+        return w.str[0] >= '0' && w.str[0] <= '9' ? Word_Other : Word_Name;
+    }
+}
+
+/* past a comment, a string or a character that begins at `at`; `at` itself if none does */
+internal usize past_quiet(String8 s, usize at) {
+    u8 c = s.str[at];
+    if (c == '/' && at + 1 < s.size && s.str[at + 1] == '/') {
+        while (at < s.size && s.str[at] != '\n') {
+            at++;
+        }
+    } else if (c == '/' && at + 1 < s.size && s.str[at + 1] == '*') {
+        at += 2;
+        while (at < s.size && !(s.str[at] == '/' && s.str[at - 1] == '*' && s.str[at - 2] != '/')) {
+            at++;
+        }
+        at = Min(at + 1, s.size);
+    } else if (c == '"' || c == '\'') {
+        at++;
+        while (at < s.size && s.str[at] != c && s.str[at] != '\n') {
+            at += s.str[at] == '\\' ? 2 : 1;
+        }
+        at = Min(at + 1, s.size);
+    }
+    return at;
+}
+
+/* a line that begins with #, and those it goes on in. True: it includes what only C++ has, <string> without a .h */
+internal b32 header_directive(HeaderRead *h) {
+    String8 s = h->text;
+    usize first = h->at + 1;
+    usize at = first;
+    while (at < s.size && s.str[at] != '\n') {
+        usize past = past_quiet(s, at);
+        if (past != at) {
+            at = past;
+            continue;
+        }
+        b32 goes_on = s.str[at] == '\\' && at + 1 < s.size && (s.str[at + 1] == '\n' || s.str[at + 1] == '\r');
+        at += goes_on ? 2 : 1;
+        if (goes_on && at < s.size && s.str[at - 1] == '\r' && s.str[at] == '\n') {
+            at++;
+        }
+    }
+    h->at = Min(at, s.size);
+    String8 line = Str8Trim(Str8Skip(Str8Prefix(s, h->at), Min(first, h->at)));
+
+    b32 asks = Str8HasPrefix(line, Str8Lit("if")) || Str8HasPrefix(line, Str8Lit("elif"));
+    asks = asks && has_text(line, Str8Lit("__cplusplus"));
+    if (Str8HasPrefix(line, Str8Lit("if"))) { /* #if, #ifdef, #ifndef */
+        h->depth++;
+        b32 guard = Str8HasPrefix(line, Str8Lit("ifndef")) || has_text(line, Str8Lit("!defined"));
+        if (!h->any_if) {
+            h->guarded = guard && !asks;
+        }
+        h->any_if = b_true;
+    } else if (Str8HasPrefix(line, Str8Lit("endif")) && h->depth) {
+        if (h->cpp_depth == h->depth) {
+            h->cpp_depth = 0;
+        }
+        h->depth--;
+        if (!h->depth) {
+            h->guarded = b_false;
+        }
+    } else if (Str8HasPrefix(line, Str8Lit("include")) && h->depth == (h->guarded ? 1u : 0u)) {
+        String8 name = Str8Trim(Str8Skip(line, 7));
+        usize k = 1;
+        while (k < name.size && word_byte(name.str[k])) {
+            k++;
+        }
+        return k > 1 && k < name.size && name.str[0] == '<' && name.str[k] == '>';
+    }
+    if (asks && !h->cpp_depth) {
+        h->cpp_depth = h->depth;
+    }
+    return b_false;
+}
+
+/* does the word `w`, after the three before it, say that this is C++? */
+internal b32 cpp_sign(HeaderRead *h, WordKind w, u8 c) {
+    WordKind a = h->last[0], b = h->last[1], d = h->last[2];
+    b32 opens = c == '{' || w == Word_Colon;
+    if (c == '<' && a == Word_Templ) {
+        return b_true;
+    }
+    if (c == '&' && a == Word_Name && b == Word_Const) {
+        return b_true; /* const X &x */
+    }
+    b32 b_begins = b == Word_Begins || b == Word_Colon;
+    b32 d_begins = d == Word_Begins || d == Word_Colon || d == Word_Closes; /* (a macro's: EXPORT(x) class Y) */
+    if (a == Word_Name && b == Word_Class && (opens || c == ';') && (d_begins || d == Word_Enum)) {
+        return b_true; /* class X {, class X;, enum class X { */
+    }
+    if (a == Word_Name && b == Word_Name && d == Word_Class && opens) {
+        return b_true; /* class EXPORT X { */
+    }
+    if ((a == Word_Space && c == '{' && b_begins) || (a == Word_Name && b == Word_Space && c == '{' && d_begins)) {
+        return b_true; /* namespace {, namespace X { */
+    }
+    if (a == Word_Access && w == Word_Colon && b_begins) {
+        return b_true; /* public: (`int private : 1;` has a type before it) */
+    }
+    return a == Word_Verb && b_begins && (w == Word_Name || c == '~'); /* using X, virtual int */
+}
+
+internal b32 has_cpp_sign(String8 text) {
+    HeaderRead h = { .text = text, .last = { Word_Begins, Word_Begins, Word_Begins } };
+    b32 line_start = b_true;
+    while (h.at < text.size) {
+        u8 c = text.str[h.at];
+        if (c == '\n' || c == ' ' || c == '\t' || c == '\r') {
+            line_start = line_start || c == '\n';
+            h.at++;
+            continue;
+        }
+        if (c == '#' && line_start) {
+            if (header_directive(&h))
+                return b_true;
+            continue;
+        }
+        usize past = past_quiet(text, h.at);
+        b32 comment = past != h.at && c == '/';
+        if (comment) {
+            h.at = past;
+            continue;
+        }
+        line_start = b_false;
+        WordKind w = Word_Other;
+        usize from = h.at;
+        if (past != h.at) {
+            h.at = past;
+        } else if (word_byte(c)) {
+            while (h.at < text.size && word_byte(text.str[h.at])) {
+                h.at++;
+            }
+            w = word_kind(Str8Skip(Str8Prefix(text, h.at), from));
+        } else if (c == ':' && from + 1 < text.size && text.str[from + 1] == ':') {
+            /* X::y. (Written together: an asm statement of C has `: :` and `"" ::`) */
+            h.at += 2;
+            b32 after = from && (word_byte(text.str[from - 1]) || text.str[from - 1] == '>');
+            b32 before = h.at < text.size && (word_byte(text.str[h.at]) || text.str[h.at] == '~');
+            if (after && before && !h.cpp_depth && h.depth == (h.guarded ? 1u : 0u))
+                return b_true;
+        } else {
+            h.at++;
+            w = c == ';' || c == '{' || c == '}' ? Word_Begins
+                : c == ')'                       ? Word_Closes
+                : c == ':'                       ? Word_Colon
+                                                 : Word_Other;
+        }
+        if (!h.cpp_depth && cpp_sign(&h, w, c))
+            return b_true;
+        h.last[2] = h.last[1];
+        h.last[1] = h.last[0];
+        h.last[0] = w;
+    }
+    return b_false;
+}
+
+internal b32 is_cplusplus(String8 text) {
+    if (!has_cpp_sign(text))
+        return b_false;
+    /* Objective-C, whatever else stands in it: the C++ grammar has no @interface */
+    return !has_text(text, Str8Lit("\n@interface")) && !has_text(text, Str8Lit("\n@protocol"));
+}
+
+/* the frontend for a file with that extension and text */
+internal FrontAt front_for(Project *p, String8 ext, String8 text, String8 *space, u32 *reach) {
     *space = (String8){ 0 };
     *reach = Reach_Imports;
     if (!ext.size)
         return NONE;
     for (u32 i = 0; i < p->ext_count; i++)
         if (Str8Match(p->exts[i].ext, ext)) {
+            String8 other = p->exts[i].if_cpp;
+            if (other.size && !Str8Match(other, ext) && is_cplusplus(text))
+                return front_for(p, other, (String8){ 0 }, space, reach);
             *space = p->exts[i].space;
             *reach = p->exts[i].reach;
             return p->exts[i].cmd;

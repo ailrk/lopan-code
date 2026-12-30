@@ -115,6 +115,7 @@ typedef struct {
     String8 ext, space;
     FrontAt cmd;
     u32 reach;
+    String8 if_cpp; /* a file whose text is C++ is read as this extension is (h) */
 } FrontExt;
 Slice(FrontExts, FrontExt);
 GrowingArray(FrontExtArray, FrontExts, FrontExt);
@@ -856,7 +857,7 @@ internal void file_measure(Project *p, PFile *f, PFile *was, String8 path, OS_St
         f->head = head_of(p->arena, text);
     }
     f->text = (String8){ 0 };
-    f->front = front_for(p, path, &f->space, &f->reach);
+    f->front = front_for(p, ext_of(path), text, &f->space, &f->reach);
     if (!f->lines)
         f->front = NONE;
     f->dirty = b_true;

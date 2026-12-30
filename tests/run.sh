@@ -1150,6 +1150,26 @@ check "C++: a function outside its class is that class's, and finds what the cla
 holder=$(awk -F'\t' '$1 == "r" && $2 == "use" && $6 == "Plan" { print $7 }' "$t/holder.idx" | sort -u)
 check "C++: X in X::f() {} is the class, not its constructor (got: $holder)" '[ "$holder" = "x.hh#Plan" ]'
 check "C++: X::f() in X::f, outside its class, calls itself" 'has "$t/holder.idx" "^a\tx.cc#count\titself\t"'
+mkdir -p "$t/common"
+cat > "$t/common/a.cc" <<'X'
+#include <string>
+struct Piece {
+    int size() { return n; }
+    int twice() { return this->size() + other->size(); }
+    int width() { return 1; }
+    Piece *other;
+    int n;
+};
+int of_std(std::string s) { return s.size(); }
+int of_ours(Piece &p) { return p.size(); }
+int no_common(std::string s) { return s.width(); }
+X
+printf 'class Bag {\npublic:\n    int back();\n    int all();\n    int n;\n};\nstruct Tin { int count() { return n; } int n; };\n' > "$t/common/bag.hh"
+printf '#include "bag.hh"\nint Bag::back() { return n; }\nint Bag::all() { return this->back(); }\nint of_bag(Bag &b) { return b.back(); }\nint of_list(List &b) { return b.back(); }\nint of_tin(Tin &t) { return t.count(); }\n' > "$t/common/bag.cc"
+"$code" scan "$t/common" > "$t/common.idx" 2>/dev/null
+common=$(awk -F'\t' '$1 == "r" && $2 == "call" { sub(/.*#/, "", $3); sub(/.*#/, "", $7); print $3 ">" $7 }' "$t/common.idx" | sort | tr '\n' ' ')
+check "C++: x.size() leads to a class of ours only where that class is named (got: $common)" \
+    '[ "$common" = "Piece.twice>Piece.size Piece.twice>Piece.size all>back no_common>Piece.width of_bag>back of_ours>Piece.size of_tin>Tin " ] && has "$t/common.idx" "^a\ta.cc#Piece.size\tnamed\tunsure"'
 check "C++: T, a parameter of the template, is no type of the project, and T::two no function of it (got: $got)" '[ "$got" = "u_e T T,u_e two two," ]'
 
 # a template right above another function is no comment of it

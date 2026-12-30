@@ -76,6 +76,10 @@
 (type_definition type: (enum_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
 ; f(), f<int>(), a.f(), a.f<int>(), a.template f<int>(), a.X::f(), ::f(), and A::f() up to A::B::C::D::f() or ::A::B::C::f(): the last name before f
 ; says whose it is. Before `use`: of two on one name the first counts
+; x.begin(), x.size(): what every container of the standard library has. Before the calls, for the same reason
+((call_expression function: (field_expression field: (field_identifier) @ref.call.common))
+  (#any-of? @ref.call.common "at" "back" "begin" "c_str" "cbegin" "cend" "clear" "count" "data" "empty" "end" "erase" "front" "get"
+    "length" "pop_back" "pop_front" "push_back" "push_front" "rbegin" "rend" "resize" "size" "swap"))
 (call_expression function: [
   (identifier) @ref.call (template_function name: (identifier) @ref.call)
   (field_expression field: [

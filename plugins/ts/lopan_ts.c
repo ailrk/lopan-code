@@ -69,6 +69,7 @@ typedef struct {
     u32 byte, line, col, pattern;
     String8 type, name, object;
     b32 member, scoped; /* written after a dot; after `::` */
+    b32 common;         /* after a dot, and the language's own library has it on much of what it has */
 } Ref;
 typedef struct {
     u32 byte0, byte1;
@@ -815,7 +816,7 @@ internal Ref *ref_add(Scan *s, u32 byte, u32 line, u32 col, u32 pattern, String8
     r->pattern = pattern;
     r->type = type;
     r->name = name;
-    r->member = r->scoped = b_false;
+    r->member = r->scoped = r->common = b_false;
     r->object = Str8(0, 0);
     return r;
 }
@@ -979,10 +980,11 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
 
         case Cap_Ref: {
             Ref *r = ref_add(s, b0, p0.row + 1, p0.column + 1, m->pattern_index, c->arg, node_text(text, n));
-            /* @ref.call.member: the name after a dot; @ref.call.scoped: after `::` */
+            /* @ref.call.member, .common: the name after a dot; @ref.call.scoped: after `::` */
             usize dot = Str8FindByte(r->type, '.');
             if (dot != STR8_NOT_FOUND) {
-                r->member = Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("member"));
+                r->common = Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("common"));
+                r->member = r->common || Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("member"));
                 r->scoped = Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("scoped"));
                 r->type = Str8Prefix(r->type, dot);
             }
@@ -1505,7 +1507,7 @@ internal void write_refs(Scan *s) {
         put_field(r->name);
         /* what it is written after, when that is a plain name: x of x.name */
         if (r->member || r->scoped || r->object.size) {
-            printf("\t%s%s", r->member ? "m" : "", r->scoped ? "n" : "");
+            printf("\t%s%s%s", r->member ? "m" : "", r->common ? "c" : "", r->scoped ? "n" : "");
         }
         if (r->object.size) {
             printf("\t");

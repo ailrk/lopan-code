@@ -86,7 +86,10 @@ the name starts.
   Report mentions generously: the core drops the ones that match nothing.
   `flags` may hold `m`: the name is written after a dot (`x.name`), and
   is matched only to a definition flagged `m`, never to a plain function
-  that happens to share the name. `n`: it is written after `::` (`X::f`, or `::f`
+  that happens to share the name. `c`, with `m`: the language's own library
+  has the name on much of what it has (`x.size()` in C++), so it leads to
+  a class of the project only from inside that class, or from a function that
+  names the class. `n`: it is written after `::` (`X::f`, or `::f`
   with nothing before it). `after` is what it is written after
   when that is a plain name (`x`, a module's name): if this file imports
   something under that name, the mention is looked for in that file and
@@ -225,6 +228,7 @@ language either; each language is two files in the language directory.
 | `@alias` | another name for the definition around this node |
 | `@ref.TYPE` | a mention; the node's text is the name |
 | `@ref.TYPE.member` | the same, written after a dot (`x.name`): the `m` flag above |
+| `@ref.TYPE.common` | the same, for a name the language's own library has on much of what it has (`x.size()`): the flags `mc` |
 | `@ref.TYPE.scoped` | the same, written after `::` (`X::name`, with X as `@object`, or `::name`): the `n` flag |
 | `@object` | in a pattern with a `@ref`: what the name is written after (`x` of `x.name`, `M` of `M.name`); with a `@def`: whose it is, where it stands outside of that (`X` of `int X::f() {}`) |
 | `@qualified` | the import on this node's lines gives its names only through its alias |

@@ -1425,6 +1425,39 @@ internal void say_unsure(Matcher *m) {
     }
 }
 
+/* x.size() is as likely of the language's own library. It is the project's where the class that has the definition is around it,
+ * or named by the function it is in: as the type of x, or what x is made from */
+internal b32 class_is_near(Matcher *m, Matching *mt, PRef *r, Match *match) {
+    PFile *f = mt->f, *g = &m->p->files[match->file];
+    PlaceAt class = g->nodes[match->node].parent, at = r->node;
+    String8 name = g->nodes[match->node].holder;
+    /* (a class on one line has no boxes in it: the match is the class itself, by another name) */
+    if (!name.size && !Str8Match(g->nodes[match->node].name, atom_str(m->p, r->name)))
+        name = g->nodes[match->node].name;
+    if (!name.size && class != NONE)
+        name = g->nodes[class].name;
+    if (!name.size || at == NONE)
+        return b_false;
+    b32 in_it = class != NONE && match->file == mt->i && inside(f, r, class);
+    if (in_it || Str8Match(holder_around(mt, r), name))
+        return b_true;
+    /* the mentions stand by line: from the function's first */
+    PNode *box = &f->nodes[at];
+    u32 lo = 0, hi = f->ref_count;
+    while (lo < hi) {
+        u32 mid = lo + (hi - lo) / 2;
+        if (f->refs[mid].line < box->line0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (u32 k = lo; k < f->ref_count && f->refs[k].line <= box->line1; k++) {
+        if (Str8Match(atom_str(m->p, f->refs[k].name), name))
+            return b_true;
+    }
+    return b_false;
+}
+
 /* one mention: matched, and if it means something, an edge and a mention in the index. False: it isn't sure that it means that, and
  * nothing else */
 internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
@@ -1475,6 +1508,9 @@ internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
     }
     if (!found) {
         return match.told;
+    }
+    if (r->common && !class_is_near(m, mt, r, &match)) {
+        return b_false;
     }
 
     String8 src = place_id(p, mt->f, r->node);

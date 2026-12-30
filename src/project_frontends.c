@@ -1084,6 +1084,7 @@ internal void answer_ref(AnswerFile *a, Fields *fld) {
     x->name = atom(a->p, field(a->tmp, fld->v[4]));
     x->node = NONE;
     x->member = fld->count > 5 && Str8FindByte(fld->v[5], 'm') != STR8_NOT_FOUND;
+    x->common = fld->count > 5 && Str8FindByte(fld->v[5], 'c') != STR8_NOT_FOUND;
     x->scoped = fld->count > 5 && Str8FindByte(fld->v[5], 'n') != STR8_NOT_FOUND;
     x->qual = fld->count > 6 ? atom(a->p, field(a->tmp, fld->v[6])) : 0;
 }

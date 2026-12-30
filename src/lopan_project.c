@@ -75,8 +75,9 @@ typedef struct {
     Atom name, qual;
     u32 line, col;
     PlaceAt node;
-    Atom type : 30;
+    Atom type : 29;
     u32 member : 1; /* written after a dot */
+    u32 common : 1; /* so, and the language's own library has the name on much of what it has (begin, size) */
     u32 scoped : 1; /* written after `::`; qual is what stands before that, if anything */
 } PRef;
 typedef struct {

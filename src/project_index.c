@@ -802,10 +802,20 @@ internal b32 topmost(Matcher *m, NameAt q) {
     return top_of_file(&m->p->files[m->names.v[q].file], m->names.v[q].node);
 }
 
+/* is q in X, for X::name? In its box; or it is another name of that box itself, as a value is of its enum */
+internal b32 belongs_to(Matcher *m, Mention *mn, NameAt q) {
+    PNode *n = name_node(m, q);
+    b32 another_name = Str8Match(n->name, mn->qual) && !Str8Match(n->name, mn->name);
+    return another_name || held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, mn->qual);
+}
+
 /* Name.member, with Name written like a type or a module: only a member of
  * something called Name can be meant (Math.max is then nobody's here) */
 internal b32 held(Matcher *m, Mention *mn, NameAt q) {
-    return !mn->typed || held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, mn->qual);
+    if (!mn->typed)
+        return b_true;
+    return mn->r->scoped ? belongs_to(m, mn, q)
+                         : held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, mn->qual);
 }
 
 /* is the mention inside this definition of its file? */
@@ -829,8 +839,7 @@ internal b32 barred(Matcher *m, Mention *mn, NameAt q) {
  * `int X::f() {}`, doesn't say here whose it is: where there are only such, any of the name will do) */
 internal b32 has_holder(Matcher *m, Matching *mt, Mention *mn) {
     for (u32 q = mn->first; q < mn->end && mn->r->scoped && mn->qual.size; q++) {
-        GName *g = &m->names.v[q];
-        if (same_space(m, mt, q) && held_by(&m->p->files[g->file], g->node, mn->qual))
+        if (same_space(m, mt, q) && belongs_to(m, mn, q))
             return b_true;
     }
     return b_false;

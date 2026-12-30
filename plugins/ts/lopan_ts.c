@@ -72,6 +72,7 @@ typedef struct {
 typedef struct {
     u32 byte0, byte1;
     String8 name;
+    b32 placed; /* its pattern says where it lives (@local.in) */
 } Local;
 typedef struct {
     u32 byte0, byte1;
@@ -886,6 +887,8 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
     String8 object = { 0 };  /* x, of x.name */
     u32 import_at = NOWHERE; /* the import it caught, if any */
     String8 import_alias = { 0 };
+    u32 local_at = NOWHERE; /* the local name it caught, if any */
+    Range local_in = { 0, 0 };
 
     for (u32 i = 0; i < m->capture_count; i++) {
         TSNode n = m->captures[i].node;
@@ -1043,10 +1046,16 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
         } break;
 
         case Cap_Local: {
+            if (Str8Match(c->arg, Str8Lit("in"))) {
+                local_in = (Range){ b0, b1 };
+                break;
+            }
+            local_at = s->locals.count;
             Local *lc = vec_push(arena, &s->locals, Local);
             lc->byte0 = b0;
             lc->byte1 = b1;
             lc->name = node_text(text, n);
+            lc->placed = b_false;
         } break;
 
         case Cap_None:
@@ -1057,6 +1066,12 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
     /* the parts of one match that belong together */
     if (ref_at != NOWHERE) {
         s->refs.v[ref_at].object = object;
+    }
+    if (local_at != NOWHERE && local_in.byte1) {
+        Local *lc = &s->locals.v[local_at];
+        lc->byte0 = local_in.byte0;
+        lc->byte1 = local_in.byte1;
+        lc->placed = b_true;
     }
     if (import_at != NOWHERE && import_alias.size) {
         s->imports.v[import_at].alias = import_alias;
@@ -1343,12 +1358,15 @@ internal u32 def_around(Scan *s, u32 at) {
     return k;
 }
 
-/* Each local name gets the bytes it lives in: the smallest @scope around
+/* Each local name gets the bytes it lives in, if its pattern didn't say (@local.in): the smallest @scope around
  * it, else the innermost definition around it (a parameter of a method is
  * the method's, not the whole class's), else nowhere. */
 internal void place_locals(Scan *s) {
     for (u32 i = 0; i < s->locals.count; i++) {
         Local *lc = &s->locals.v[i];
+        if (lc->placed) {
+            continue;
+        }
         u32 at = lc->byte0;
 
         b32 found = b_false;
@@ -1405,20 +1423,20 @@ internal b32 is_own_name(Scan *s, u32 byte) {
     return lo < s->own_count && s->own[lo] == byte;
 }
 
-/* is r a local name, inside where it lives (locals sorted by name) */
-internal b32 is_local(Scan *s, Ref *r) {
+/* is that a local name there, inside where it lives (locals sorted by name) */
+internal b32 is_local(Scan *s, String8 name, u32 byte) {
     Locals *locals = &s->locals;
     u32 lo = 0, hi = locals->count;
     while (lo < hi) {
         u32 mid = (lo + hi) / 2;
-        if (Str8Cmp(locals->v[mid].name, r->name) < 0) {
+        if (Str8Cmp(locals->v[mid].name, name) < 0) {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
-    for (; lo < locals->count && Str8Match(locals->v[lo].name, r->name); lo++) {
-        if (locals->v[lo].byte0 <= r->byte && r->byte < locals->v[lo].byte1) {
+    for (; lo < locals->count && Str8Match(locals->v[lo].name, name); lo++) {
+        if (locals->v[lo].byte0 <= byte && byte < locals->v[lo].byte1) {
             return b_true;
         }
     }
@@ -1432,7 +1450,9 @@ internal b32 not_a_mention(Scan *s, Ref *r) {
             return b_true;
         }
     }
-    return is_own_name(s, r->byte) || is_local(s, r);
+    /* T::name, T a parameter of the template: whose it is only its user knows */
+    b32 of_a_local = r->scoped && r->object.size && is_local(s, r->object, r->byte);
+    return is_own_name(s, r->byte) || is_local(s, r->name, r->byte) || of_a_local;
 }
 
 internal void write_defs(Scan *s, String8 path) {

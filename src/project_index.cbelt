@@ -102,6 +102,7 @@ same_space : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> NameAt -> b32
 name_node : Matcher 'r 'x 't ptr -> NameAt -> PNode 'r ptr 'r
 outermost : Matcher 'r 'x 't ptr -> NameAt -> b32
 topmost : Matcher 'r 'x 't ptr -> NameAt -> b32
+belongs_to : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
 held : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
 inside : PFile 'r ptr -> PRef ptr -> PlaceAt -> b32
 barred : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32

@@ -231,6 +231,9 @@
 (preproc_include path: (system_lib_string) @import.text)
 
 (optional_parameter_declaration declarator: (identifier) @local)
+(template_declaration parameters: (template_parameter_list [
+  (type_parameter_declaration (type_identifier) @local) (variadic_type_parameter_declaration (type_identifier) @local)
+  (optional_type_parameter_declaration name: (type_identifier) @local)])) @local.in
 (lambda_expression) @scope
 
 (raw_string_literal) @paint.string

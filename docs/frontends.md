@@ -168,7 +168,8 @@ thirty languages leaves no program waiting.
   this file or another; `App.Util` answers to `Util`. If the project has
   no such thing, the mention is dropped.
 - **X::name** (the `n` flag). If something called X holds a definition of
-  that name, in this file or another, that is meant and nothing else. If
+  that name, in this file or another, or has it as another name (an `a`
+  record: an enum's value), that is meant and nothing else. If
   nothing does, the name is matched like a plain one, except that the
   function the mention is in isn't meant: `N::find()` inside `find` is
   another `find`, and what stands inside a class that isn't X gives way to
@@ -216,6 +217,7 @@ language either; each language is two files in the language directory.
 | `@doc` | a comment; one directly above a definition becomes part of it |
 | `@paint.CLASS` | how to colour this node: `comment`, `string`, `number`, `keyword`, `type` |
 | `@local` | a name bound here (a parameter, a local variable): mentions of it inside the enclosing `@scope`, or else the enclosing definition, are dropped |
+| `@local.in` | in a pattern with a `@local`: that name lives in this node, whatever stands between (a template's parameter). `X::name` with X such a name is no mention |
 | `@scope` | where such names end |
 | `@_anything` | only for predicates |
 

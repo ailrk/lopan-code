@@ -8,7 +8,8 @@
 - C++: what stands before `::` counts. `X::f()` leads to the `f` that X has, `::f()` to no member, and neither is taken for a call of
   the function it stands in. Names of the standard library (`std::max`) lead nowhere: they led to a `max` of the project.
 - C++: `::N::f()`, `x->Base::f()` and `x.template f<T>()` are calls. `&X::f`, and `X::Red` of an enum in X, lead to what X has: such a
-  function could look unused.
+  function could look unused. `E::None` leads to the enum E, not to another one with a `None`; the parameter T of a template, and `T::f`, to
+  nothing of the project.
 - C++: a template function right above another one, with no empty line between, has a box of its own. It was in the box of the one below.
 - C++: a `static` function of a class is seen from other files. It was taken for private to its own, as a `static` function of C is.
 

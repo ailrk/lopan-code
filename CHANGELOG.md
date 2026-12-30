@@ -17,6 +17,9 @@
 - C++: a `static` function of a class is seen from other files. It was taken for private to its own, as a `static` function of C is.
 - C++: a function written outside its class (`int X::f() {}`) is known to be X's. `X::f()` leads to it and not to another class's `f`, and
   what X has is found from inside it: a type, a value or a function of X led nowhere, or to another one of that name.
+- C++: a local variable that is a reference, or comes from `auto [x, y]`, `for (auto &x : list)` or `if (int x = f())`, is known as one. Its name
+  led to a function of that name. A local ends with its block; it counted to the end of the function.
+- `x.name` is no local variable, whatever is called `name` there: in `w = c.w()` the call wasn't seen.
 - C++: `x.begin()`, `x.size()`, `s.c_str()` and other names that every container of the standard library has lead to a class of the project
   only from inside that class, or from a function that names it. In ninja, 180 calls of `std::string`'s `c_str` led to a class of a test.
 - C: `#include <a/b.h>` leads to the project's own header, and a function or a macro in it is found: only `#include "a/b.h"` did. If several

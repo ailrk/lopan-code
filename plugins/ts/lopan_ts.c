@@ -1474,6 +1474,16 @@ internal b32 is_local(Scan *s, String8 name, u32 byte) {
     return b_false;
 }
 
+/* is it written after x. or x-> or X::? That is something of x, whatever is called so here. (A mention can be of a member with
+ * nothing before it: every call in Ruby) */
+internal b32 after_a_dot(String8 text, u32 byte) {
+    while (byte && (text.str[byte - 1] == ' ' || text.str[byte - 1] == '\t' || text.str[byte - 1] == '\n')) {
+        byte--;
+    }
+    u8 c = byte ? text.str[byte - 1] : 0, before = byte > 1 ? text.str[byte - 2] : 0;
+    return (c == '.' && before != '.') || (c == '>' && before == '-') || (c == ':' && before == ':');
+}
+
 /* a mention that is not one: @skip on the very node, the name of a definition or alias, a local name */
 internal b32 not_a_mention(Scan *s, Ref *r) {
     for (u32 k = 0; k < s->skips.count; k++) {
@@ -1483,7 +1493,8 @@ internal b32 not_a_mention(Scan *s, Ref *r) {
     }
     /* T::name, T a parameter of the template: whose it is only its user knows */
     b32 of_a_local = r->scoped && r->object.size && is_local(s, r->object, r->byte);
-    return is_own_name(s, r->byte) || is_local(s, r->name, r->byte) || of_a_local;
+    b32 of_something = (r->member || r->scoped) && after_a_dot(s->text, r->byte);
+    return is_own_name(s, r->byte) || (!of_something && is_local(s, r->name, r->byte)) || of_a_local;
 }
 
 internal void write_defs(Scan *s, String8 path) {

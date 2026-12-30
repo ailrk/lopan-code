@@ -151,11 +151,23 @@
   (identifier) @local
   (pointer_declarator declarator: (identifier) @local)
   (array_declarator declarator: (identifier) @local)
+  (reference_declarator (identifier) @local)
   (init_declarator declarator: [
     (identifier) @local
     (pointer_declarator declarator: (identifier) @local)
+    (reference_declarator (identifier) @local)
     (array_declarator declarator: (identifier) @local)])]))
-(for_statement initializer: (declaration declarator: (init_declarator declarator: (identifier) @local)))
+(for_statement initializer: (declaration declarator: (init_declarator declarator: [
+  (identifier) @local (pointer_declarator declarator: (identifier) @local) (reference_declarator (identifier) @local)])))
+; for (auto &x : list), auto [x, y] = ..., if (int x = f()), if (int x = f(); x > 1), [x = f()] {}
+(for_range_loop declarator: [
+  (identifier) @local (pointer_declarator declarator: (identifier) @local) (reference_declarator (identifier) @local)])
+(structured_binding_declarator (identifier) @local)
+(if_statement condition: (condition_clause initializer: (init_statement (declaration declarator: (init_declarator declarator: [
+  (identifier) @local (pointer_declarator declarator: (identifier) @local) (reference_declarator (identifier) @local)])))))
+(lambda_capture_initializer left: (identifier) @local)
+(condition_clause value: (declaration declarator: [
+  (identifier) @local (pointer_declarator declarator: (identifier) @local) (reference_declarator (identifier) @local)]))
 (preproc_params (identifier) @local)
 
 (comment) @doc
@@ -261,7 +273,9 @@
 (template_declaration parameters: (template_parameter_list [
   (type_parameter_declaration (type_identifier) @local) (variadic_type_parameter_declaration (type_identifier) @local)
   (optional_type_parameter_declaration name: (type_identifier) @local)])) @local.in
-(lambda_expression) @scope
+; a local ends with its block, or with what it is declared in the head of
+[(lambda_expression) (compound_statement) (for_statement) (for_range_loop) (if_statement) (while_statement) (switch_statement)
+  (catch_clause)] @scope
 
 (raw_string_literal) @paint.string
 [(true) (false) (null) (this)] @paint.number

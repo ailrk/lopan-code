@@ -1179,6 +1179,36 @@ printf 'template <class T> int one(T t) {\n    return 1;\n}\ntemplate <class T> 
 got=$(awk -F'\t' '$1 == "n" && $4 == "fn" { sub(/.*#/, "", $2); print $2 " " $6 "-" $7 }' "$t/cabove.idx" | sort | tr '\n' ',')
 check "C++: templates one right under the other each have a box (got: $got)" '[ "$got" = "one 1-3,three 7-9,two 4-6," ]'
 
+# locals of every shape: none of them is the function content of another file
+mkdir -p "$t/locals"
+printf 'int content(int a) {\n    return a;\n}\n' > "$t/locals/a.cc"
+cat > "$t/locals/b.cc" <<'X'
+int put(int x);
+int l1(int n) { auto &&content = n; return put(content); }
+int l2(int n) { auto &content = n; return put(content); }
+int l3(V n) { auto [y, content] = n; return put(content); }
+int l4(V n) { auto &[content, y] = n; return put(content); }
+int l5(V n) { for (auto &content : n) put(content); }
+int l6(V n) { for (auto content : n) put(content); }
+int l7(V n) { for (const auto &[y, content] : n) put(content); }
+int l8(V n) { for (auto *content : n) put(content); }
+int l9(V n) { for (char *content = n; *content; content++) put(content); }
+int m1(V n) { if (int content = n) return put(content); }
+int m2(V n) { while (auto *content = n) put(content); }
+int m3(V n) { if (auto content = n; n) put(content); }
+int m4(V n) { return [content = n] { return put(content); }(); }
+int none(V n) { return put(content); }
+int past1(V n) { for (auto &content : n) put(content); return content(2); }
+int past2(V n) { if (int content = n) put(content); return content(2); }
+int past3(V n) { { int content = n; put(content); } return content(2); }
+struct Has { int length_of() { return 1; } };
+int after_dot(Has &h) { auto &length_of = h.length_of(); return length_of; }
+X
+"$code" scan "$t/locals" > "$t/locals.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "r" && $2 != "def" && $6 == "content" { sub(/.*#/, "", $3); print $3 }' "$t/locals.idx" | sort | tr '\n' ',')
+check "C++: a local of any shape is no function of that name, and ends with its block (got: $got)" '[ "$got" = "none,past1,past2,past3," ]'
+check "C++: what is written after a dot is no local" 'has "$t/locals.idx" "^e\tcall\tb.cc#after_dot\tb.cc#Has\t1"'
+
 # template <class T> on a line of its own belongs to what it stands above, and goes with it
 tl=$t/tline
 mkdir -p "$tl"

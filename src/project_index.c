@@ -487,6 +487,12 @@ Slice(UnclearDefs, UnclearDef);
 Slice(UnclearFiles, UnclearDefs);
 
 Slice(NameAts, NameAt);
+/* A file takes in a text that isn't found, or not which one (a header that is made by the build). #include CONFIG_H says that of
+ * the file alone: if it counted for all who include the file, nothing would be known of them */
+enum {
+    Lost_Here = 1,
+    Lost_All,
+};
 Slice(FilesOrNone, FileAt);
 Slice(Bytes, u8);
 
@@ -659,8 +665,11 @@ internal void resolve_imports(Matcher *m) {
             m->imp_passed.v[n] = f->imps[k].passed ? 1 : 0;
             m->imp_list.v[n++] = to == i ? NONE : to;
             /* (<a/b.h> that fits no file is a header of the system: that is no loss) */
-            if (to == NONE && f->imps[k].text && (!f->imps[k].rooted || unclear))
-                m->lost.v[i] = 1;
+            FImp *im = &f->imps[k];
+            if (to == NONE && im->text && (!im->rooted || unclear)) {
+                b32 by_macro = Str8FindByte(im->target, '.') == STR8_NOT_FOUND;
+                m->lost.v[i] = Max(m->lost.v[i], by_macro ? Lost_Here : Lost_All);
+            }
         }
     }
     m->imp_first.v[p->file_count] = n;
@@ -703,7 +712,7 @@ internal void unit_add(Matcher *m, Matching *mt, FileList *unit, FileAt x) {
         return;
     }
     m->unit_seen.v[x] = mt->i + 1;
-    mt->lost |= m->lost.v[x];
+    mt->lost |= m->lost.v[x] == Lost_All;
     FileListPush(mt->tmp, unit, x);
 }
 
@@ -731,7 +740,7 @@ internal FileList unit_of(Matcher *m, Matching *mt) {
     FileAt i = mt->i;
     FileList unit = { 0 };
     m->unit_seen.v[i] = i + 1;
-    mt->lost = m->lost.v[i];
+    mt->lost = m->lost.v[i] != 0;
 
     /* down */
     for (u32 k = 0; k < p->files[i].imp_count; k++) {
@@ -874,7 +883,7 @@ internal void find_around(Matcher *m, Matching *mt) {
     }
     for (head = 0; head < tail && steps < MOST_STEPS && compiled && !lost; head++) {
         FileAt at = m->queue.v[head];
-        lost = m->lost.v[at];
+        lost = m->lost.v[at] == Lost_All;
         for (u32 k = 0; k < m->p->files[at].imp_count; k++, steps++) {
             FileAt to = m->p->files[at].imps[k].text ? import_of(m, at, k) : NONE;
             if (to != NONE && m->around.v[to] != i + 1) {

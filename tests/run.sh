@@ -1159,12 +1159,13 @@ printf 'static int late(void) { return SIZE; }\n' > "$ma/hook/late.h"
 printf 'static int alone(void) { return SIZE; }\n' > "$ma/hook/alone.h"
 printf '#include <unistd.h>\n#include <sys/x.h>\n#include "hook/alone.h"\nint out(void) { return read(1); }\n' > "$ma/out.c"
 printf '#include "made_by_the_build.h"\nint unknown(void) { return read(1); }\n' > "$ma/lost/lost.c"
+printf '#include MADE_BY_THE_BUILD\nint by_name(void) { return read(1); }\n' > "$ma/lost/name.c"
 printf 'int no_include(void) { return read(1) + helper(); }\n' > "$ma/none.c"
 printf 'int helper(void) { return 1; }\n' > "$ma/helper.c"
 printf 'static int nobodys(void) { return SIZE; }\n' > "$ma/nobodys.h"
 "$code" scan "$ma" > "$t/ma.idx" 2>/dev/null
 got=$(awk -F'\t' '$1 == "e" && $2 != "import" { sub(/.*#/, "", $3); sub(/.*#/, "", $4); print $3 ">" $4 }' "$t/ma.idx" | sort | tr '\n' ' ')
-check "a macro is meant only where it is included (got: $got)" '[ "$got" = "in_it>read late>SIZE no_include>helper nobodys>SIZE unknown>read " ]'
+check "a macro is meant only where it is included (got: $got)" '[ "$got" = "by_name>read in_it>read late>SIZE no_include>helper nobodys>SIZE unknown>read " ]'
 # <a/b.h> is a header of the project if it is clear which one, by the folders; never by nearness, and never for the system's names
 ro=$t/rooted
 mkdir -p "$ro/include/k" "$ro/tools/include/k" "$ro/tools/perf" "$ro/net" "$ro/deps/a/x" "$ro/deps/b/x" "$ro/deps/c/one"

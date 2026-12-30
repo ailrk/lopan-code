@@ -113,6 +113,8 @@
 (preproc_arg) @scan.use
 
 (preproc_include path: (string_literal) @import.text)
+; #include CONFIG_H: which one isn't known here, but that there is one is
+(preproc_include path: [(identifier) (call_expression)] @import.text)
 ; <x.h>: the C library's and the system's own names are not of the project, whatever it calls so; nor is a config.h, which
 ; configure makes
 ((preproc_include path: (system_lib_string) @import.rooted)
@@ -127,6 +129,8 @@
     "<tar.h>" "<termios.h>" "<ulimit.h>" "<unistd.h>" "<utime.h>" "<utmpx.h>" "<wordexp.h>"
     "<alloca.h>" "<byteswap.h>" "<elf.h>" "<endian.h>" "<err.h>" "<error.h>" "<execinfo.h>" "<features.h>" "<getopt.h>"
     "<libintl.h>" "<link.h>" "<malloc.h>" "<memory.h>" "<paths.h>" "<sysexits.h>"
+    "<fts.h>" "<ifaddrs.h>" "<mntent.h>" "<net/ethernet.h>" "<net/if.h>" "<net/if_arp.h>" "<obstack.h>" "<printf.h>" "<pty.h>"
+    "<resolv.h>" "<shadow.h>" "<syscall.h>" "<ucontext.h>" "<utmp.h>" "<values.h>" "<wait.h>"
     "<config.h>")
   (#not-match? @import.rooted "^<(sys|arpa|netinet)/"))
 

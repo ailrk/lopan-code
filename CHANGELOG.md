@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `lopan-code serve` ends when the program that asks it is gone, in the midst of a reading, too.
+
 ## 0.11.0
 
 - The part of lopan that reads a folder of code is a program of its own, in its own repository. Up to lopan 0.10.1 it was

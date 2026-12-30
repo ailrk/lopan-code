@@ -75,7 +75,8 @@ the name starts.
   Report mentions generously: the core drops the ones that match nothing.
   `flags` may hold `m`: the name is written after a dot (`x.name`), and
   is matched only to a definition flagged `m`, never to a plain function
-  that happens to share the name. `after` is what it is written after
+  that happens to share the name. `n`: it is written after `::` (`X::f`, or `::f`
+  with nothing before it). `after` is what it is written after
   when that is a plain name (`x`, a module's name): if this file imports
   something under that name, the mention is looked for in that file and
   nowhere else.
@@ -166,6 +167,11 @@ thirty languages leaves no program waiting.
   `Math.max`), only a member of something called that can be meant, in
   this file or another; `App.Util` answers to `Util`. If the project has
   no such thing, the mention is dropped.
+- **X::name** (the `n` flag). If something called X holds a definition of
+  that name, in this file or another, that is meant and nothing else. If
+  nothing does, the name is matched like a plain one, except that the
+  function the mention is in isn't meant: `N::find()` inside `find` is
+  another `find`. `::name` is never a member.
 - **Imports.** `./x` and `../x` are looked up from the importing file's
   directory. Anything else is tried there first, then as the end of any
   file's path. A target without an extension also matches `x.<any>` and
@@ -196,6 +202,7 @@ language either; each language is two files in the language directory.
 | `@alias` | another name for the definition around this node |
 | `@ref.TYPE` | a mention; the node's text is the name |
 | `@ref.TYPE.member` | the same, written after a dot (`x.name`): the `m` flag above |
+| `@ref.TYPE.scoped` | the same, written after `::` (`X::name`, with X as `@object`, or `::name`): the `n` flag |
 | `@object` | in a pattern with a `@ref`: what the name is written after (`x` of `x.name`, `M` of `M.name`) |
 | `@qualified` | the import on this node's lines gives its names only through its alias |
 | `@scan.TYPE` | unparsed text (a C macro body): every identifier in it is a mention |

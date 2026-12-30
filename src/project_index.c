@@ -497,7 +497,7 @@ typedef struct {
     PRef *r;
     String8 name, qual, type;
     NameAt first, end;
-    b32 typed;      /* Name.member, Name written like a type or a module */
+    b32 typed;      /* Name.member, Name written like a type or a module; Name::x, and some Name holds an x */
     u32 candidates; /* how many definitions it could mean by name alone (2: two or more) */
 } Mention;
 
@@ -807,8 +807,33 @@ internal b32 held(Matcher *m, Mention *mn, NameAt q) {
     return !mn->typed || held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, mn->qual);
 }
 
+/* `::name`, with nothing before it: no member of anything is meant */
+internal b32 barred(Matcher *m, Mention *mn, NameAt q) {
+    return mn->r->scoped && !mn->qual.size && m->names.v[q].member;
+}
+
+/* X::name, and the project has an X with that name in it: that is meant, and no other. (A function written outside its class, as
+ * `int X::f() {}`, doesn't say here whose it is: where there are only such, any of the name will do) */
+internal b32 has_holder(Matcher *m, Matching *mt, Mention *mn) {
+    for (u32 q = mn->first; q < mn->end && mn->r->scoped && mn->qual.size; q++) {
+        GName *g = &m->names.v[q];
+        if (same_space(m, mt, q) && held_by(&m->p->files[g->file], g->node, mn->qual))
+            return b_true;
+    }
+    return b_false;
+}
+
+/* X::name, and X has it: nothing hides it. (`static` in a class doesn't make a function its file's own, though the frontend says so) */
+internal b32 by_whole_name(Mention *mn) {
+    return mn->r->scoped && mn->typed;
+}
+
 /* from another file: what is outermost in it, or a member when the name is written after a dot */
 internal b32 seen_from_outside(Matcher *m, Mention *mn, NameAt q) {
+    if (barred(m, mn, q))
+        return b_false;
+    if (by_whole_name(mn))
+        return held(m, mn, q);
     return mn->r->member ? m->names.v[q].member : outermost(m, q);
 }
 
@@ -821,7 +846,7 @@ internal u32 count_candidates(Matcher *m, Matching *mt, Mention *mn) {
     PlaceAt last_node = NONE;
     for (u32 q = mn->first; q < mn->end && count < 2; q++) {
         GName *g = &m->names.v[q];
-        b32 hidden = g->private && g->file != mt->i;
+        b32 hidden = g->private && g->file != mt->i && !by_whole_name(mn);
         if (!same_space(m, mt, q) || hidden || !seen_from_outside(m, mn, q)) {
             continue;
         }
@@ -874,6 +899,15 @@ typedef enum {
     Found_Self, /* the definition the mention is in: says nothing */
 } Found;
 
+/* is the mention inside this definition of its file? */
+internal b32 inside(PFile *f, PRef *r, PlaceAt node) {
+    for (PlaceAt up = r->node; up != NONE; up = f->nodes[up].parent) {
+        if (up == node)
+            return b_true;
+    }
+    return b_false;
+}
+
 /* 1. this file: the nearest scope around the mention that defines the name */
 internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
     PFile *f = mt->f;
@@ -897,6 +931,10 @@ internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
     PlaceAt found = NONE;
     for (;;) {
         for (u32 q = a; q < b && found == NONE; q++) {
+            /* X::name in a function of that name, and that function isn't X's: another is meant (std::begin in begin) */
+            if (barred(m, mn, q) || (r->scoped && !by_whole_name(mn) && inside(f, r, m->names.v[q].node))) {
+                continue;
+            }
             /* x.name is a member of something: only what the frontend says is one */
             if (r->member && !m->names.v[q].member) {
                 continue;
@@ -911,10 +949,11 @@ internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
         scope = f->nodes[scope].parent;
     }
 
-    /* x.name can be a member of anything in the file; a plain name cannot
+    /* x.name can be a member of anything in the file, X::name what an X has; a plain name cannot
      * see a definition nested inside something else */
-    for (u32 q = a; q < b && found == NONE && r->member; q++) {
-        if (m->names.v[q].member && held(m, mn, q)) {
+    b32 nested = r->member || by_whole_name(mn);
+    for (u32 q = a; q < b && found == NONE && nested; q++) {
+        if ((!r->member || m->names.v[q].member) && held(m, mn, q)) {
             found = m->names.v[q].node;
             out->guess = mn->candidates > 1;
         }
@@ -923,11 +962,9 @@ internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
         return Found_None;
     }
 
-    for (u32 up = r->node; up != NONE; up = f->nodes[up].parent) {
-        if (up == found) {
-            out->node = found;
-            return Found_Self;
-        }
+    if (inside(f, r, found)) {
+        out->node = found;
+        return Found_Self;
     }
     out->file = mt->i;
     out->node = found;
@@ -944,10 +981,10 @@ internal b32 in_imports(Matcher *m, Matching *mt, Mention *mn, Match *out) {
             continue;
         }
         /* private to its file: seen only by text that is part of that file (#include) */
-        if (g->private && m->unit_seen.v[g->file] != i + 1) {
+        if (g->private && m->unit_seen.v[g->file] != i + 1 && !by_whole_name(mn)) {
             continue;
         }
-        b32 importable = mn->r->member ? g->member : topmost(m, q);
+        b32 importable = mn->r->member ? g->member : by_whole_name(mn) || (topmost(m, q) && !barred(m, mn, q));
         if (!importable || !held(m, mn, q) || m->imp_seen.v[g->file] != i + 1) {
             continue;
         }
@@ -1043,7 +1080,7 @@ internal void say_unclear(Matcher *m) {
 internal b32 can_mean(Matcher *m, Matching *mt, Mention *mn, NameAt q, String8 dir) {
     GName *g = &m->names.v[q];
     u32 reach = mt->f->reach;
-    if (g->private || g->file == mt->i || !same_space(m, mt, q)) {
+    if ((g->private && !by_whole_name(mn)) || g->file == mt->i || !same_space(m, mt, q)) {
         return b_false;
     }
     b32 reachable = reach == Reach_Project || m->reached.v[g->file] == mt->i + 1 ||
@@ -1158,11 +1195,11 @@ internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
         if (match_through_import(m, mt, &mn)) {
             return b_true;
         }
-        if (!r->member) {
+        if (!r->member && !r->scoped) {
             return b_false; /* after a name we know nothing of */
         }
     }
-    mn.typed = r->member && mn.qual.size && mn.qual.str[0] >= 'A' && mn.qual.str[0] <= 'Z';
+    mn.typed = r->member ? mn.qual.size && mn.qual.str[0] >= 'A' && mn.qual.str[0] <= 'Z' : has_holder(m, mt, &mn);
     mn.candidates = count_candidates(m, mt, &mn);
 
     Match match = { NONE, NONE, b_false, b_false };

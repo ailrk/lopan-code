@@ -71,8 +71,9 @@ typedef struct {
     Atom name, qual;
     u32 line, col;
     PlaceAt node;
-    Atom type : 31;
-    u32 member : 1;
+    Atom type : 30;
+    u32 member : 1; /* written after a dot */
+    u32 scoped : 1; /* written after `::`; qual is what stands before that, if anything */
 } PRef;
 typedef struct {
     String8 name;

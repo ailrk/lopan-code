@@ -993,6 +993,41 @@ check "C++: A::f(), A::B::C::f(), f<T>(), N::f<T>() and a.f<T>() are calls, &A::
 got=$(echo "$t/ccalls/c.cc" | "$(dirname "$code")/lopan-ts" cpp | awk -F'\t' '$1 == "d" && ($5 == "two" || $5 == "~A" || $5 == "tmpl") { print $5 " " $6 }' | tr '\n' ',')
 check "a mark on a name counts for its definition: a member, called by the language itself (got: $got)" '[ "$got" = "two m,tmpl ,~A me," ]'
 
+# ... and what stands before `::` says whose it is: std::max is no max of the project, ::f no member, and Base::f in f no call of itself
+mkdir -p "$t/cscope"
+cat > "$t/cscope/b.hh" <<'X'
+struct Far {
+    static int go() { return 0; }
+};
+X
+cat > "$t/cscope/s.cc" <<'X'
+#include "b.hh"
+int max(int a, int b) { return a > b ? a : b; }
+int shut(int f) { return f; }
+int go() { return 1; }
+struct Base {
+    int up() { return 1; }
+};
+struct Sub : Base {
+    int up() { return Base::up(); }
+    int shut(int f) { return ::shut(f); }
+    int max(int a) { return std::max(a, 1); }
+    int again(int n) { return n ? Sub::again(n - 1) : 0; }
+    int find(int n) { return std::ranges::find(n); }
+};
+template <class T> int turn(int n) { return n ? turn<T>(n - 1) : 0; }
+int u_std() { return std::max(1, 2); }
+int u_own() { return max(1, 2); }
+int u_far() { return Far::go(); }
+int u_near() { return Lib::go(); }
+X
+"$code" scan "$t/cscope" > "$t/cscope.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "e" && $2 == "call" { sub(/.*#/, "", $3); sub(/.*#/, "", $4); print $3 " " $4 }' "$t/cscope.idx" | sort | tr '\n' ',')
+want='Sub.shut shut,Sub.up Base.up,u_far Far.go,u_near go,u_own max,'
+check "C++: X::f() leads to X's f, ::f() to no member, std::f() nowhere (got: $got)" '[ "$got" = "$want" ]'
+got=$(awk -F'\t' '$1 == "a" && $3 == "itself" { sub(/.*#/, "", $2); print $2 }' "$t/cscope.idx" | sort | tr '\n' ',')
+check "C++: only what calls itself is said to (got: $got)" '[ "$got" = "Sub.again,turn," ]'
+
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))
 

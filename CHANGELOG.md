@@ -5,6 +5,8 @@
 - C++: a member function that returns a pointer or a reference has a box of its own; so do operators, destructors written outside
   their class, functions of a class in a class (`A::B::f`) and specialised templates. They were part of the text around them.
 - C++: `A::f()`, `f<T>()`, `A::f<T>()` and `a.f<T>()` are calls. The first three were recorded as uses, the last not at all.
+- C++: what stands before `::` counts. `X::f()` leads to the `f` that X has, `::f()` to no member, and neither is taken for a call of
+  the function it stands in. Names of the standard library (`std::max`) lead nowhere: they led to a `max` of the project.
 
 ## 0.11.0
 

@@ -77,10 +77,17 @@
 (call_expression function: [
   (identifier) @ref.call (template_function name: (identifier) @ref.call)
   (field_expression field: [(field_identifier) @ref.call.member (template_method name: (field_identifier) @ref.call.member)])
-  (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)
-    (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)
-      (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)
-        (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)])])])])])
+  (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
+    (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
+      (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
+        (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)])])])])
+  (qualified_identifier !scope name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)])])
+; the language's own library: std::max is no max of the project
+(qualified_identifier scope: (namespace_identifier) @_n name: [
+  (identifier) @skip (type_identifier) @skip (template_function name: (identifier) @skip) (template_type name: (type_identifier) @skip)
+  (qualified_identifier name: [
+    (identifier) @skip (type_identifier) @skip (template_function name: (identifier) @skip) (template_type name: (type_identifier) @skip)])]
+  (#eq? @_n "std"))
 (type_identifier) @ref.use
 (identifier) @ref.use
 (preproc_arg) @scan.use

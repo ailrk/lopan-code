@@ -24,8 +24,8 @@ python_likely : Project 'r ptr -> Arena 't ptr -> String8 'a -> String8 'b -> St
 python_relative : Arena 't ptr -> String8 'a -> String8 'b -> String8 't
 in_folder : String8 'a -> String8 'b -> b32
 root_likely : String8 'a -> String8 'b -> usize
-resolve_rooted : Project 'r ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt option
-resolve_import : Project 'r ptr -> Arena 't ptr -> Imported 'a 'b -> FileAt -> FImp 'c ptr -> FileAt option
+resolve_rooted : Project 'r ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> b32 ptr -> FileAt option
+resolve_import : Project 'r ptr -> Arena 't ptr -> Imported 'a 'b -> FileAt -> FImp 'c ptr -> b32 ptr -> FileAt option
 resolve_path : Project 'r ptr -> Arena 't ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt option
 type ProjImports ('s : region) ('r : region)
 
@@ -62,11 +62,13 @@ type FilesOrNone ('r : region)
 FilesOrNone.v : FileAt option ptr 'r
 Matcher.imp_list : FilesOrNone 't
 Matcher.imp_passed : Bytes 't
+Matcher.lost : Bytes 't
 Matcher.tby_first : Counts 't
 Matcher.tby_list : FileAts 't
 Matcher.unit_seen : Counts 't
 Matcher.imp_seen : Counts 't
 Matcher.reached : Counts 't
+Matcher.around : Counts 't
 Matcher.queue : FileAts 't
 Matcher.unclear : UnclearFiles 't 't
 Matcher.unclear_arena : Arena 't ptr 't
@@ -101,6 +103,9 @@ node_at_line : PFile 'r ptr -> Line option -> PlaceAt option
 see_unit_and_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm -> unit
 add_def_sites : Project 'r ptr -> Index 'x ptr -> PFile 'r ptr -> unit
 find_reach : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> unit
+is_header : String8 'a -> b32
+find_around : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> unit
+macro_reaches : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileAt -> b32
 same_space : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> NameAt -> b32
 name_node : Matcher 'r 'x 't ptr -> NameAt -> PNode 'r ptr 'r
 outermost : Matcher 'r 'x 't ptr -> NameAt -> b32
@@ -120,6 +125,7 @@ in_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Mat
 shared_depth : String8 'a -> String8 'b -> u32
 note_unclear : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> NameAt -> unit
 say_unclear : Matcher 'r 'x 't ptr -> unit
+anywhere : u32 -> b32
 can_mean : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> NameAt -> String8 'a -> b32
 within_reach : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> b32
 note_unsure : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> PRef ptr -> unit

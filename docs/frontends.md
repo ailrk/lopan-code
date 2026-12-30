@@ -21,13 +21,13 @@ programs:
 
 ```
 # extension  command
-c     reach=project lopan-ts c
+c     reach=linked lopan-ts c
 hs    lopan-ts haskell
 ts    names=javascript lopan-ts typescript
 py    my-python-frontend --fast
 ```
 
-Words before the command (`serve`, `names=X`, `reach=project`, `cplusplus=cpp`) say how
+Words before the command (`serve`, `names=X`, `reach=linked`, `cplusplus=cpp`) say how
 lopan treats the frontend; they're explained below and in the table
 itself.
 
@@ -156,9 +156,15 @@ thirty languages leaves no program waiting.
   name within reach; the only one within reach in the same directory.
   Within reach means: in a file this one imports, or in one such a file
   passes on (the `x` flag). A frontend marked
-  `reach=project` in the table lifts that to any file of the language: C
-  needs it, because a header does not import the file that defines what
-  it declares. No match, or
+  `reach=project` in the table lifts that to any file of the language, and
+  so does `reach=linked`: C needs it, because a header does not import the
+  file that defines what it declares. A macro, though, is then meant only
+  where its file is included, over other files too; for a mention in a
+  header, by whoever includes that header. Any macro may be meant where
+  that can't be told: an include isn't found or several files fit it, or
+  no file that is compiled includes the header. A header that only a
+  compiler's flag brings in (`-include`, as `kconfig.h` in Linux) is not
+  seen: its macros lead nowhere from files that don't include it. No match, or
   more than one, and the mention is dropped. A definition nested inside
   another is never matched from outside it, except a member (`m`) by a
   mention written after a dot. An edge found this way says `name` in its
@@ -258,7 +264,8 @@ its own, so a keyword one grammar version lacks costs only itself.
    language finds names: nothing when using a thing means importing its
    file (Python, Lua), `reach=directory` when a directory is a package
    (Java, OCaml), `reach=project` when names are global or the frontend
-   cannot follow the imports (C, Go, Rust).
+   cannot follow the imports (Go, Rust), `reach=linked` for what a linker
+   finds (C).
 4. `echo some/file | lopan-ts LANG` shows what it finds.
 5. Add the language to `tests/matching.sh`: the same small project every
    language has (an import, a name local to a function, a parameter, a

@@ -16,16 +16,20 @@
 #   reach=project   a name may mean a definition in any file of the language.
 #                   Without it, only in files reached through imports: right
 #                   for languages where using a thing means importing it,
-#                   wrong for C, where a header does not import the file
-#                   that defines what it declares.
+#                   wrong for Swift, where a file does not import the others
+#                   of its module.
+#   reach=linked    as project, for what a linker finds: C, where a header
+#                   does not import the file that defines what it declares.
+#                   But a macro is meant only where the file with its #define
+#                   is included.
 #   reach=directory imports, and the files of the same directory (a Java or
 #                   Kotlin package, an OCaml library).
 #   cplusplus=EXT   a file whose own text is C++ (class X {, namespace,
 #                   template <, public:, X::y, #include <string>) is read as
 #                   one with the extension EXT is.
 
-c     serve reach=project lopan-ts c
-h     serve reach=project cplusplus=cpp lopan-ts c
+c     serve reach=linked lopan-ts c
+h     serve reach=linked cplusplus=cpp lopan-ts c
 js    serve lopan-ts javascript
 mjs   serve lopan-ts javascript
 cjs   serve lopan-ts javascript
@@ -42,11 +46,11 @@ kt    serve reach=directory lopan-ts kotlin
 kts   serve reach=directory lopan-ts kotlin
 cs    serve reach=project lopan-ts c_sharp
 rs    serve reach=project lopan-ts rust
-cpp   serve reach=project names=c lopan-ts cpp
-cc    serve reach=project names=c lopan-ts cpp
-cxx   serve reach=project names=c lopan-ts cpp
-hpp   serve reach=project names=c lopan-ts cpp
-hh    serve reach=project names=c lopan-ts cpp
+cpp   serve reach=linked names=c lopan-ts cpp
+cc    serve reach=linked names=c lopan-ts cpp
+cxx   serve reach=linked names=c lopan-ts cpp
+hpp   serve reach=linked names=c lopan-ts cpp
+hh    serve reach=linked names=c lopan-ts cpp
 rb    serve reach=project lopan-ts ruby
 lua   serve lopan-ts lua
 zig   serve lopan-ts zig

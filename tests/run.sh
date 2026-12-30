@@ -1149,6 +1149,22 @@ done
 "$code" scan "$t/ch" > "$t/ch.idx" 2>/dev/null
 got=$(awk -F'\t' '$1 == "n" && $4 == "method" && $8 == "probe" { sub(/\.h#.*/, "", $2); print $2 }' "$t/ch.idx" | sort | tr '\n' ',')
 check "a .h is C++ by its own text (got: $got)" '[ "$got" = "y_class,y_comment,y_enum,y_error,y_in_if,y_include,y_name,y_public,y_ref,y_space,y_template," ]'
+# a macro is meant only where its #define is read: in a file that includes it, and in a header whose includers do
+ma=$t/macros
+mkdir -p "$ma/hook" "$ma/lost"
+printf '#define read(a) hook(a)\n#define SIZE 3\n' > "$ma/hook/hooks.h"
+printf '#include "hooks.h"\n' > "$ma/hook/all.h"
+printf '#include "all.h"\n#include "late.h"\nint in_it(void) { return read(1); }\n' > "$ma/hook/in.c"
+printf 'static int late(void) { return SIZE; }\n' > "$ma/hook/late.h"
+printf 'static int alone(void) { return SIZE; }\n' > "$ma/hook/alone.h"
+printf '#include <unistd.h>\n#include <sys/x.h>\n#include "hook/alone.h"\nint out(void) { return read(1); }\n' > "$ma/out.c"
+printf '#include "made_by_the_build.h"\nint unknown(void) { return read(1); }\n' > "$ma/lost/lost.c"
+printf 'int no_include(void) { return read(1) + helper(); }\n' > "$ma/none.c"
+printf 'int helper(void) { return 1; }\n' > "$ma/helper.c"
+printf 'static int nobodys(void) { return SIZE; }\n' > "$ma/nobodys.h"
+"$code" scan "$ma" > "$t/ma.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "e" && $2 != "import" { sub(/.*#/, "", $3); sub(/.*#/, "", $4); print $3 ">" $4 }' "$t/ma.idx" | sort | tr '\n' ' ')
+check "a macro is meant only where it is included (got: $got)" '[ "$got" = "in_it>read late>SIZE no_include>helper nobodys>SIZE unknown>read " ]'
 # <a/b.h> is a header of the project if it is clear which one, by the folders; never by nearness, and never for the system's names
 ro=$t/rooted
 mkdir -p "$ro/include/k" "$ro/tools/include/k" "$ro/tools/perf" "$ro/net" "$ro/deps/a/x" "$ro/deps/b/x" "$ro/deps/c/one"

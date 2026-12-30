@@ -124,7 +124,8 @@ GrowingArray(FrontExtArray, FrontExts, FrontExt);
 enum {
     Reach_Imports,
     Reach_Directory,
-    Reach_Project
+    Reach_Project,
+    Reach_Linked /* as Reach_Project, but a macro only where its #define is in the text */
 };
 typedef struct {
     u32 argc;

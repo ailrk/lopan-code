@@ -15,6 +15,8 @@
 - C++: a `static` function of a class is seen from other files. It was taken for private to its own, as a `static` function of C is.
 - C: `#include <a/b.h>` leads to the project's own header, and a function or a macro in it is found: only `#include "a/b.h"` did. If several
   headers could be meant and the folders don't say which, it leads nowhere. So it is for C++ now, where the nearest one was taken.
+- C and C++: a name leads to a macro only if the file includes the one with its `#define`, or if an include isn't found and it can't be told.
+  In redis, calls of the C library's `read` and `strcasecmp` led to macros of other parts of the project.
 
 ## 0.11.0
 

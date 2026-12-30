@@ -38,6 +38,8 @@ internal void load_frontends(Project *p) {
          *                  the command's last word (TypeScript, JavaScript)
          *   reach=project  a name may mean a definition in any file of the
          *                  language, not only in files reached by imports
+         *                  (Swift: a file does not import the others of its module)
+         *   reach=linked   the same, but a macro only where its text is included
          *                  (C: a header does not import the file that defines)
          *   cplusplus=EXT  a file whose own text is C++ is read as those with the extension EXT are (.h) */
         b32 serves = b_false;
@@ -56,6 +58,8 @@ internal void load_frontends(Project *p) {
                 if_cpp = Str8Skip(word, 10);
             else if (Str8Match(word, Str8Lit("reach=project")))
                 reach = Reach_Project;
+            else if (Str8Match(word, Str8Lit("reach=linked")))
+                reach = Reach_Linked;
             else if (Str8Match(word, Str8Lit("reach=directory")))
                 reach = Reach_Directory;
             else if (Str8Match(word, Str8Lit("reach=imports")))

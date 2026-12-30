@@ -168,8 +168,8 @@ internal usize root_likely(String8 importer, String8 root) {
     return in_folder(importer, above) ? 2 + above.size : 1;
 }
 
-/* the file #include <a/b.h> means, or NONE: also where several fit, and the folders don't say which */
-internal FileAt resolve_rooted(Project *p, GPaths by_base, FileAt file, String8 target) {
+/* the file #include <a/b.h> means, or NONE: also where several fit, and the folders don't say which (*unclear) */
+internal FileAt resolve_rooted(Project *p, GPaths by_base, FileAt file, String8 target, b32 *unclear) {
     PFile *f = &p->files[file];
     String8 key = no_ext(Str8PathBase(target));
     FileAt best = NONE;
@@ -192,15 +192,17 @@ internal FileAt resolve_rooted(Project *p, GPaths by_base, FileAt file, String8 
             best_likely = likely;
         }
     }
+    *unclear = best == NONE && best_likely;
     return best;
 }
 
 /* An import, to the file it means: by its path, as most languages write it;
  * else the module a file says it is (defmodule App.U, package app.util),
  * or the module a name is imported from (import app.util.twice). */
-internal FileAt resolve_import(Project *p, Arena *arena, Imported all, FileAt file, FImp *im) {
+internal FileAt resolve_import(Project *p, Arena *arena, Imported all, FileAt file, FImp *im, b32 *unclear) {
+    *unclear = b_false;
     if (im->rooted)
-        return resolve_rooted(p, all.by_base, file, im->target);
+        return resolve_rooted(p, all.by_base, file, im->target, unclear);
     String8 target = im->target;
     FileAt at = resolve_path(p, arena, all.by_base, file, target);
     if (at != NONE || !all.mods.count)
@@ -327,7 +329,8 @@ ProjImport *Code_Imports(Project *p, Arena *arena, u32 *count) {
         PFile *f = &p->files[i];
         for (u32 k = 0; k < f->imp_count; k++) {
             FImp *im = &f->imps[k];
-            FileAt to = resolve_import(p, arena, all, i, im);
+            b32 unclear;
+            FileAt to = resolve_import(p, arena, all, i, im, &unclear);
             if (to == NONE || to == i)
                 continue;
             out.v[n++] = (ProjImport){ .from = Str8Copy(arena, f->path),
@@ -502,6 +505,8 @@ typedef struct {
     Counts imp_first;
     FilesOrNone imp_list;
     Bytes imp_passed; /* ... and whether the file passes it on (exports it again) */
+    Bytes
+        lost; /* by file: it takes in a text that isn't found, or not which one (a header that is made by the build) */
 
     /* file t is taken in as text (#include "part.c") by tby_list[tby_first[t] .. tby_first[t + 1]] */
     Counts tby_first;
@@ -512,6 +517,7 @@ typedef struct {
     Counts unit_seen; /* in file i's unit of text */
     Counts imp_seen;  /* file i sees its names: its unit, and its imports */
     Counts reached;   /* reached from file i through imports */
+    Counts around;    /* in one text with file i somewhere: what includes it, and all that those include */
     FileAts queue;
 
     /* mentions that could mean one of several definitions, and nothing says which (say_unclear) */
@@ -535,6 +541,9 @@ typedef struct {
     Arena *tmp;        /* let go of after the file */
     u32 seen_count;    /* how many files it sees names of */
     b32 reach_done;    /* `reached` is filled for it */
+    b32 lost;          /* its unit takes in a text that isn't found */
+    b32 around_done;   /* `around` is filled for it */
+    b32 around_all;    /* ... or it could be in one text with anything */
     SelfCallsOf selfs; /* by node: how often it calls itself, and where first */
 } Matching;
 
@@ -636,6 +645,7 @@ internal void resolve_imports(Matcher *m) {
     m->imp_first = CountsMakeNoZero(arena, p->file_count + 1);
     m->imp_list = FilesOrNoneMakeNoZero(arena, total);
     m->imp_passed = BytesMake(arena, total);
+    m->lost = BytesMake(arena, p->file_count);
 
     u32 n = 0;
     for (u32 i = 0; i < p->file_count; i++) {
@@ -643,10 +653,14 @@ internal void resolve_imports(Matcher *m) {
         m->imp_first.v[i] = n;
         for (u32 k = 0; k < f->imp_count; k++) {
             ArenaTemp t = ScratchGet(&arena, 1);
-            FileAt to = resolve_import(p, t.arena, m->imported, i, &f->imps[k]);
+            b32 unclear;
+            FileAt to = resolve_import(p, t.arena, m->imported, i, &f->imps[k], &unclear);
             ScratchRelease(t);
             m->imp_passed.v[n] = f->imps[k].passed ? 1 : 0;
             m->imp_list.v[n++] = to == i ? NONE : to;
+            /* (<a/b.h> that fits no file is a header of the system: that is no loss) */
+            if (to == NONE && f->imps[k].text && (!f->imps[k].rooted || unclear))
+                m->lost.v[i] = 1;
         }
     }
     m->imp_first.v[p->file_count] = n;
@@ -689,6 +703,7 @@ internal void unit_add(Matcher *m, Matching *mt, FileList *unit, FileAt x) {
         return;
     }
     m->unit_seen.v[x] = mt->i + 1;
+    mt->lost |= m->lost.v[x];
     FileListPush(mt->tmp, unit, x);
 }
 
@@ -716,6 +731,7 @@ internal FileList unit_of(Matcher *m, Matching *mt) {
     FileAt i = mt->i;
     FileList unit = { 0 };
     m->unit_seen.v[i] = i + 1;
+    mt->lost = m->lost.v[i];
 
     /* down */
     for (u32 k = 0; k < p->files[i].imp_count; k++) {
@@ -824,6 +840,64 @@ internal void find_reach(Matcher *m, Matching *mt) {
         }
     }
     mt->reach_done = b_true;
+}
+
+/* .h, .hh, .hpp: a text that is only compiled in another one */
+internal b32 is_header(String8 path) {
+    String8 ext = ext_of(path);
+    return ext.size && ext.str[0] == 'h';
+}
+
+/* What can stand in one text with file i, for a header: it uses what those who include it have included before it. That is
+ * all that includes it, over any number of files, and all that those include. Anything could be there if an include isn't
+ * found, if there are too many files to walk to the end, or if none of them is compiled by itself: then the one that is isn't
+ * in the project (a library's headers, include/ of the kernel alone). */
+internal void find_around(Matcher *m, Matching *mt) {
+    enum {
+        MOST_STEPS = 20000
+    };
+    FileAt i = mt->i;
+    u32 head = 0, tail = 0, steps = 0;
+    b32 compiled = b_false, lost = b_false;
+    m->around.v[i] = i + 1;
+    m->queue.v[tail++] = i;
+    for (; head < tail && steps < MOST_STEPS; head++) {
+        FileAt at = m->queue.v[head];
+        compiled |= !is_header(m->p->files[at].path);
+        for (u32 e = m->tby_first.v[at]; e < m->tby_first.v[at + 1]; e++, steps++) {
+            FileAt by = m->tby_list.v[e];
+            if (m->around.v[by] != i + 1) {
+                m->around.v[by] = i + 1;
+                m->queue.v[tail++] = by;
+            }
+        }
+    }
+    for (head = 0; head < tail && steps < MOST_STEPS && compiled && !lost; head++) {
+        FileAt at = m->queue.v[head];
+        lost = m->lost.v[at];
+        for (u32 k = 0; k < m->p->files[at].imp_count; k++, steps++) {
+            FileAt to = m->p->files[at].imps[k].text ? import_of(m, at, k) : NONE;
+            if (to != NONE && m->around.v[to] != i + 1) {
+                m->around.v[to] = i + 1;
+                m->queue.v[tail++] = to;
+            }
+        }
+    }
+    mt->around_all = lost || !compiled || steps >= MOST_STEPS;
+    mt->around_done = b_true;
+}
+
+/* Can a macro of that file be meant here? It is one only where its #define has been read, unlike a function, which is found by
+ * linking. True also where that can't be told */
+internal b32 macro_reaches(Matcher *m, Matching *mt, FileAt file) {
+    if (mt->lost || m->unit_seen.v[file] == mt->i + 1)
+        return b_true;
+    b32 alone = m->tby_first.v[mt->i + 1] == m->tby_first.v[mt->i] && !is_header(mt->f->path);
+    if (alone)
+        return b_false;
+    if (!mt->around_done)
+        find_around(m, mt);
+    return mt->around_all || m->around.v[file] == mt->i + 1;
 }
 
 /* ---- what a name can mean ---- */
@@ -1147,6 +1221,11 @@ internal void say_unclear(Matcher *m) {
     }
 }
 
+/* a name may mean what any file of the language defines */
+internal b32 anywhere(u32 reach) {
+    return reach == Reach_Project || reach == Reach_Linked;
+}
+
 /* could the mention mean q, in another file? One within this file's reach (3, 4) */
 internal b32 can_mean(Matcher *m, Matching *mt, Mention *mn, NameAt q, String8 dir) {
     GName *g = &m->names.v[q];
@@ -1154,7 +1233,7 @@ internal b32 can_mean(Matcher *m, Matching *mt, Mention *mn, NameAt q, String8 d
     if ((g->private && !by_whole_name(mn)) || g->file == mt->i || !same_space(m, mt, q)) {
         return b_false;
     }
-    b32 reachable = reach == Reach_Project || m->reached.v[g->file] == mt->i + 1 ||
+    b32 reachable = anywhere(reach) || m->reached.v[g->file] == mt->i + 1 ||
                     (reach == Reach_Directory && Str8Match(Str8PathDir(m->p->files[g->file].path), dir));
     return reachable && seen_from_outside(m, mn, q) && held(m, mn, q);
 }
@@ -1168,7 +1247,7 @@ internal b32 can_mean(Matcher *m, Matching *mt, Mention *mn, NameAt q, String8 d
 internal b32 within_reach(Matcher *m, Matching *mt, Mention *mn, Match *out) {
     Project *p = m->p;
     PFile *f = mt->f;
-    if (f->reach != Reach_Project && !mt->reach_done) {
+    if (!anywhere(f->reach) && !mt->reach_done) {
         find_reach(m, mt);
     }
 
@@ -1203,6 +1282,11 @@ internal b32 within_reach(Matcher *m, Matching *mt, Mention *mn, Match *out) {
             }
         }
         out->told = b_true;
+        return b_false;
+    }
+    /* a macro that isn't read here isn't meant. What is less near isn't either, then: it was no better before */
+    b32 macro = f->reach == Reach_Linked && Str8Match(name_node(m, best)->kind, Str8Lit("macro"));
+    if (macro && !macro_reaches(m, mt, m->names.v[best].file)) {
         return b_false;
     }
     out->file = m->names.v[best].file;
@@ -1443,6 +1527,7 @@ void Code_Index(Project *p, Index *ix) {
     m.unit_seen = CountsMake(arena, p->file_count);
     m.imp_seen = CountsMake(arena, p->file_count);
     m.reached = CountsMake(arena, p->file_count);
+    m.around = CountsMake(arena, p->file_count);
     m.queue = FileAtsMakeNoZero(arena, p->file_count);
     m.unclear = UnclearFilesMake(arena, p->file_count);
     m.node_base = CountsMakeNoZero(arena, p->file_count);

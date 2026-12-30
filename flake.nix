@@ -41,15 +41,13 @@
           src = pkgs.lib.cleanSource ./.;
           nativeBuildInputs = [ pkgs.just pkgs.pkg-config ];
           buildInputs = [ pkgs.tree-sitter ];
-          nativeCheckInputs = [ pkgs.git pkgs.python3 pkgs.ps ];
           LOPAN_GRAMMARS = grammars;
           buildPhase = ''
             runHook preBuild
             just cc=$CC dist
             runHook postBuild
           '';
-          doCheck = true;
-          checkPhase = "sh tests/run.sh dist/lopan-code && sh tests/golden.sh dist/lopan-code && just cc=$CC props";
+          doCheck = false; # who installs it runs no tests: checks.tests does
           installPhase = ''
             install -Dm755 dist/lopan-code $out/bin/lopan-code
             install -Dm755 dist/lopan-ts $out/bin/lopan-ts
@@ -72,6 +70,16 @@
           sh tests/mac-build.sh $TMPDIR/mac
           touch $out
         '';
+      });
+
+      # the tests: the same package, built here with every test run on it (nix flake check, and CI)
+      checks = forAll (pkgs: {
+        tests = self.packages.${pkgs.stdenv.hostPlatform.system}.lopan-code.overrideAttrs {
+          pname = "lopan-code-tests";
+          nativeCheckInputs = [ pkgs.git pkgs.python3 pkgs.ps ];
+          doCheck = true;
+          checkPhase = "sh tests/run.sh dist/lopan-code && sh tests/golden.sh dist/lopan-code && just cc=$CC props";
+        };
       });
 
       devShells = forAll (pkgs: {

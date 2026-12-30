@@ -76,6 +76,11 @@ typedef struct {
 typedef struct {
     u32 byte0, byte1;
 } Range;
+/* @private, or @private.KIND: only a definition of that kind that is no member of anything */
+typedef struct {
+    u32 byte0, byte1;
+    String8 kind;
+} PrivateMark;
 typedef struct {
     u32 line0, line1;
 } Lines;
@@ -102,6 +107,7 @@ typedef VEC(Def) Defs;
 typedef VEC(Ref) Refs;
 typedef VEC(Local) Locals;
 typedef VEC(Range) Ranges;
+typedef VEC(PrivateMark) PrivateMarks;
 typedef VEC(Lines) LineRanges;
 
 typedef struct {
@@ -752,22 +758,22 @@ typedef struct {
     Lang *lang;
     String8 text;
 
-    Defs defs;            /* definitions */
-    Refs refs;            /* mentions of names */
-    Locals locals;        /* names that live inside something: parameters, local variables */
-    Ranges scopes;        /* where a local name lives, when the language says (@scope) */
-    Ranges privates;      /* definitions marked private */
-    Ranges publics;       /* what a file exports, by where it is */
-    Names public_names;   /* ... or by name */
-    Ranges skips;         /* nodes that are neither definitions nor mentions */
-    Ranges members;       /* definitions that belong to a type (a.name finds them) */
-    Ranges entries;       /* definitions that something outside the code calls */
-    Ranges opens;         /* definitions that run on to the next one (a section, a label) */
-    LineRanges qualified; /* lines whose imports are used as module.name */
-    LineRanges docs;      /* comments, which belong to the definition below them */
-    Names modules;        /* the modules the file declares itself to be */
-    Aliases aliases;      /* other names a definition goes by */
-    Paints paints;        /* colours */
+    Defs defs;             /* definitions */
+    Refs refs;             /* mentions of names */
+    Locals locals;         /* names that live inside something: parameters, local variables */
+    Ranges scopes;         /* where a local name lives, when the language says (@scope) */
+    PrivateMarks privates; /* definitions marked private */
+    Ranges publics;        /* what a file exports, by where it is */
+    Names public_names;    /* ... or by name */
+    Ranges skips;          /* nodes that are neither definitions nor mentions */
+    Ranges members;        /* definitions that belong to a type (a.name finds them) */
+    Ranges entries;        /* definitions that something outside the code calls */
+    Ranges opens;          /* definitions that run on to the next one (a section, a label) */
+    LineRanges qualified;  /* lines whose imports are used as module.name */
+    LineRanges docs;       /* comments, which belong to the definition below them */
+    Names modules;         /* the modules the file declares itself to be */
+    Aliases aliases;       /* other names a definition goes by */
+    Paints paints;         /* colours */
     Imports imports;
     Names passed_on; /* names the file exports again */
 
@@ -921,7 +927,7 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
             break;
 
         case Cap_Private:
-            range_add(arena, &s->privates, b0, b1);
+            *vec_push(arena, &s->privates, PrivateMark) = (PrivateMark){ b0, b1, c->arg };
             break;
 
         case Cap_Public:
@@ -1090,6 +1096,17 @@ internal b32 marks_name(Ranges *ranges, Def *d) {
     return marks(ranges, &name);
 }
 
+internal b32 marked_private(PrivateMarks *marks, Def *d) {
+    for (u32 k = 0; k < marks->count; k++) {
+        PrivateMark *p = &marks->v[k];
+        b32 of_the_kind = !p->kind.size || (Str8Match(p->kind, d->kind) && !d->member);
+        if (p->byte0 == d->byte0 && p->byte1 == d->byte1 && of_the_kind) {
+            return b_true;
+        }
+    }
+    return b_false;
+}
+
 /* one definition per syntax node, in order, without the skipped, marked as their captures say */
 internal void settle_defs(Scan *s) {
     Defs *defs = &s->defs;
@@ -1104,11 +1121,11 @@ internal void settle_defs(Scan *s) {
         if (marks(&s->skips, d)) {
             continue;
         }
-        if (marks(&s->privates, d)) {
-            d->private = b_true;
-        }
         if (marks(&s->members, d) || marks_name(&s->members, d)) {
             d->member = b_true;
+        }
+        if (marked_private(&s->privates, d)) {
+            d->private = b_true;
         }
         if (marks(&s->entries, d) || marks_name(&s->entries, d)) {
             d->entry = b_true;

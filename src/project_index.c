@@ -823,7 +823,7 @@ internal b32 has_holder(Matcher *m, Matching *mt, Mention *mn) {
     return b_false;
 }
 
-/* X::name, and X has it: nothing hides it. (`static` in a class doesn't make a function its file's own, though the frontend says so) */
+/* X::name, and X has it: nothing hides it */
 internal b32 by_whole_name(Mention *mn) {
     return mn->r->scoped && mn->typed;
 }

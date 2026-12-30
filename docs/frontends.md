@@ -191,7 +191,7 @@ language either; each language is two files in the language directory.
 | `@def.KIND` | this node is a definition of that kind |
 | `@name` | in the same pattern: its name |
 | `@label` | in the same pattern: a title to show; several are joined by spaces. The definition gets the `a` flag |
-| `@private` | the definition at exactly this node is private to its file |
+| `@private` | the definition at exactly this node is private to its file. `@private.KIND`: only if it is of that kind and no `@member` (`static` hides a C++ function, but not a function of a class) |
 | `@public` | the definition at (or inside) this node is seen from other files: `export`, `pub`. A file that marks any keeps its other top-level definitions private |
 | `@public.name` | a name the file exports (an export list, `provide`); the same rule |
 | `@module.name` | the module or package this file says it is: the `m` record |

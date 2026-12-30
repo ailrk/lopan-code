@@ -1028,6 +1028,24 @@ check "C++: X::f() leads to X's f, ::f() to no member, std::f() nowhere (got: $g
 got=$(awk -F'\t' '$1 == "a" && $3 == "itself" { sub(/.*#/, "", $2); print $2 }' "$t/cscope.idx" | sort | tr '\n' ',')
 check "C++: only what calls itself is said to (got: $got)" '[ "$got" = "Sub.again,turn," ]'
 
+# a static function of a class is no private one: its object, or a class made from it, calls it from any file. C's static stays private
+mkdir -p "$t/cstatic"
+cat > "$t/cstatic/a.hh" <<'X'
+struct Pool {
+    static int size() { return 0; }
+    template <class T> static T *take() { return 0; }
+    int own() { return size(); }
+};
+static int hidden() { return 1; }
+X
+echo 'int u_size(Pool p) { return p.size(); }
+int u_take(Pool p) { return *p.take<int>(); }
+int u_hidden() { return hidden(); }' > "$t/cstatic/b.cc"
+"$code" scan "$t/cstatic" > "$t/cstatic.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "e" && $2 == "call" { sub(/.*#/, "", $3); sub(/.*#/, "", $4); print $3 " " $4 } $1 == "a" && $3 == "scope" { sub(/.*#/, "", $2); print $2 " " $4 }' "$t/cstatic.idx" | sort | tr '\n' ',')
+want='Pool.own Pool.size,hidden file,u_size Pool.size,u_take Pool.take,'
+check "C++: a static function of a class is seen from other files, one outside a class is not (got: $got)" '[ "$got" = "$want" ]'
+
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))
 

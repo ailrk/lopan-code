@@ -7,6 +7,7 @@
 - C++: `A::f()`, `f<T>()`, `A::f<T>()` and `a.f<T>()` are calls. The first three were recorded as uses, the last not at all.
 - C++: what stands before `::` counts. `X::f()` leads to the `f` that X has, `::f()` to no member, and neither is taken for a call of
   the function it stands in. Names of the standard library (`std::max`) lead nowhere: they led to a `max` of the project.
+- C++: a `static` function of a class is seen from other files. It was taken for private to its own, as a `static` function of C is.
 
 ## 0.11.0
 

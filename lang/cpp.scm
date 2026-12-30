@@ -44,11 +44,12 @@
 
 ; ---- visible in this file only ----
 
-(function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @private
+; (.fn: not a function of a class. `static` there says that it needs no object, not that other files can't call it)
+(function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @private.fn
 (declaration         (storage_class_specifier) @_s (#eq? @_s "static")) @private
 ; the usual macro names for `static`; tree-sitter reads them as the type
 (function_definition type: (type_identifier) @_t
-  (#any-of? @_t "internal" "local" "local_fn" "function" "static_fn" "INTERNAL")) @private
+  (#any-of? @_t "internal" "local" "local_fn" "function" "static_fn" "INTERNAL")) @private.fn
 (declaration type: (type_identifier) @_t
   (#any-of? @_t "internal" "global" "local_persist" "global_variable")) @private
 

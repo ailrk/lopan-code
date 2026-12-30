@@ -74,15 +74,33 @@
 (type_definition type: (struct_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
 (type_definition type: (union_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
 (type_definition type: (enum_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
-; f(), f<int>(), a.f(), a.f<int>(), A::f() up to A::B::C::D::f(). Before `use`: of two on one name the first counts
+; f(), f<int>(), a.f(), a.f<int>(), a.template f<int>(), a.X::f(), ::f(), and A::f() up to A::B::C::D::f() or ::A::B::C::f(): the last name before f
+; says whose it is. Before `use`: of two on one name the first counts
 (call_expression function: [
   (identifier) @ref.call (template_function name: (identifier) @ref.call)
-  (field_expression field: [(field_identifier) @ref.call.member (template_method name: (field_identifier) @ref.call.member)])
-  (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
-    (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
-      (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
-        (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)])])])])
-  (qualified_identifier !scope name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)])])
+  (field_expression field: [
+    (field_identifier) @ref.call.member (template_method name: (field_identifier) @ref.call.member)
+    (dependent_name (template_method name: (field_identifier) @ref.call.member))
+    (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
+      name: [(field_identifier) @ref.call.scoped (template_method name: (field_identifier) @ref.call.scoped)])])
+  (qualified_identifier !scope name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)])
+  (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
+    name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
+      (dependent_name (template_function name: (identifier) @ref.call.scoped))])
+  (qualified_identifier name: [
+    (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
+      name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
+        (dependent_name (template_function name: (identifier) @ref.call.scoped))])
+    (qualified_identifier name: [
+      (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
+        name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
+          (dependent_name (template_function name: (identifier) @ref.call.scoped))])
+      (qualified_identifier name: [
+        (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
+          name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
+            (dependent_name (template_function name: (identifier) @ref.call.scoped))])])])])])
+; X::f only spoken of: &X::f, X::Red
+(qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: (identifier) @ref.use.scoped)
 ; the language's own library: std::max is no max of the project
 (qualified_identifier scope: (namespace_identifier) @_n name: [
   (identifier) @skip (type_identifier) @skip (template_function name: (identifier) @skip) (template_type name: (type_identifier) @skip)
@@ -205,7 +223,6 @@
 (field_declaration_list (function_definition declarator: (operator_cast) @name @entry) @def.method)
 (function_definition declarator: (qualified_identifier name: (operator_cast) @name @member @entry)) @def.fn
 
-(template_declaration (function_definition)) @doc
 (alias_declaration name: (type_identifier) @name) @def.type
 (field_declaration_list (function_definition) @member)
 (field_declaration_list (template_declaration (function_definition) @member))

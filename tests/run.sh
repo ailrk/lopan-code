@@ -1051,6 +1051,42 @@ got=$(awk -F'\t' '$1 == "e" && $2 == "call" { sub(/.*#/, "", $3); sub(/.*#/, "",
 want='Pool.own Pool.size,hidden file,u_size Pool.size,u_take Pool.take,'
 check "C++: a static function of a class is seen from other files, one outside a class is not (got: $got)" '[ "$got" = "$want" ]'
 
+# the rarer ways to write X::f: ::N::f, a base's own through an object, `template`, and only spoken of. An enum's value is one, too
+mkdir -p "$t/crare"
+cat > "$t/crare/a.cc" <<'X'
+struct Base {
+    enum Kind { Red, Blue };
+    static int two() { return 2; }
+    int mem() { return 1; }
+    template <class T> int memb() { return 0; }
+};
+template <class T> struct Box {
+    template <class U> static int put() { return 0; }
+};
+namespace N { namespace M {
+int in_m() { return 0; }
+} }
+int Red() { return 0; }
+int u_a() { return ::N::M::in_m(); }
+int u_b() { return ::Base::two(); }
+int u_c(Base *d) { return d->Base::mem(); }
+template <class T> int u_d(T a) { return a.template memb<int>(); }
+template <class T> int u_e() { return Box<T>::template put<int>(); }
+int (*u_f())() { return &Base::two; }
+int u_g() { return Base::Red; }
+X
+"$code" scan "$t/crare" > "$t/crare.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "r" && $2 != "def" && $3 ~ /#u_/ { sub(/.*#/, "", $3); sub(/.*#/, "", $7); if ($7 != "Base" && $7 != "Box") print $3 " " $2 " " $7 }' "$t/crare.idx" | sort | tr '\n' ',')
+want='u_a call in_m,u_b call Base.two,u_c call Base.mem,u_d call Base.memb,u_e call Box.put,u_f use Base.two,u_g use Base.Kind,'
+check "C++: ::N::f(), x->X::f(), x.template f<T>(), &X::f and X::Red lead to what they name (got: $got)" '[ "$got" = "$want" ]'
+
+# a template right above another function is no comment of it
+mkdir -p "$t/cabove"
+printf 'template <class T> int one(T t) {\n    return 1;\n}\ntemplate <class T> int two(T t) {\n    return 2;\n}\nint three() {\n    return 3;\n}\n' > "$t/cabove/a.cc"
+"$code" scan "$t/cabove" > "$t/cabove.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "n" && $4 == "fn" { sub(/.*#/, "", $2); print $2 " " $6 "-" $7 }' "$t/cabove.idx" | sort | tr '\n' ',')
+check "C++: templates one right under the other each have a box (got: $got)" '[ "$got" = "one 1-3,three 7-9,two 4-6," ]'
+
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))
 

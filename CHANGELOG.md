@@ -7,6 +7,9 @@
 - C++: `A::f()`, `f<T>()`, `A::f<T>()` and `a.f<T>()` are calls. The first three were recorded as uses, the last not at all.
 - C++: what stands before `::` counts. `X::f()` leads to the `f` that X has, `::f()` to no member, and neither is taken for a call of
   the function it stands in. Names of the standard library (`std::max`) lead nowhere: they led to a `max` of the project.
+- C++: `::N::f()`, `x->Base::f()` and `x.template f<T>()` are calls. `&X::f`, and `X::Red` of an enum in X, lead to what X has: such a
+  function could look unused.
+- C++: a template function right above another one, with no empty line between, has a box of its own. It was in the box of the one below.
 - C++: a `static` function of a class is seen from other files. It was taken for private to its own, as a `static` function of C is.
 
 ## 0.11.0

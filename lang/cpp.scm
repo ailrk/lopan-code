@@ -73,7 +73,14 @@
 (type_definition type: (struct_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
 (type_definition type: (union_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
 (type_definition type: (enum_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
-(call_expression function: (identifier) @ref.call)
+; f(), f<int>(), a.f(), a.f<int>(), A::f() up to A::B::C::D::f(). Before `use`: of two on one name the first counts
+(call_expression function: [
+  (identifier) @ref.call (template_function name: (identifier) @ref.call)
+  (field_expression field: [(field_identifier) @ref.call.member (template_method name: (field_identifier) @ref.call.member)])
+  (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)
+    (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)
+      (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)
+        (qualified_identifier name: [(identifier) @ref.call (template_function name: (identifier) @ref.call)])])])])])
 (type_identifier) @ref.use
 (identifier) @ref.use
 (preproc_arg) @scan.use
@@ -195,8 +202,6 @@
 (field_declaration_list (function_definition) @member)
 (field_declaration_list (template_declaration (function_definition) @member))
 
-(call_expression function: (field_expression field: (field_identifier) @ref.call.member))
-(call_expression function: (qualified_identifier name: (identifier) @ref.call))
 (namespace_identifier) @ref.use
 (preproc_include path: (system_lib_string) @import.text)
 

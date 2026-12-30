@@ -966,6 +966,33 @@ got=$(awk -F'\t' '$1 == "n" && $4 ~ /^(fn|method)$/ { print $6 "-" $7 " " $8 }' 
 want='2-2 f_ptr3,3-3 f_ptr_ref,4-4 f_gives_fn,5-5 takes,7-7 m_ptr,8-8 m_ref,9-9 m_ptr2,10-10 operator=,11-11 operator->,12-12 operator bool() const,13-13 operator<<,14-14 m_tmpl,16-16 q_ptr,17-17 q_ref,18-18 ~B,19-19 operator+=,20-20 operator char *(),21-21 deep,22-22 deeper,23-23 get,24-24 operator==,25-25 g,'
 check "C++: every function has a box: pointers, references, operators, templates, outside its class (got: $got)" '[ "$got" = "$want" ]'
 
+# ... and a call is one however the name is written; a name only spoken of is a use
+mkdir -p "$t/ccalls"
+cat > "$t/ccalls/c.cc" <<'X'
+struct A {
+    static int two();
+    template <class T> int memb() { return 0; }
+    struct B { struct C { static int deep(); }; };
+};
+int A::two() { return 2; }
+int A::B::C::deep() { return 0; }
+template <class T> int tmpl(T t) { return 0; }
+namespace N { template <class T> int in_n(T t) { return 0; } }
+int A::~A() {}
+int u_two() { return A::two(); }
+int u_deep() { return A::B::C::deep(); }
+int u_tmpl() { return tmpl<int>(1); }
+int u_in_n() { return N::in_n<int>(1); }
+int u_memb(A a) { return a.memb<int>(); }
+int (*u_name())() { return &A::two; }
+X
+"$code" scan "$t/ccalls" > "$t/ccalls.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "e" && $3 ~ /#u_/ { sub(/.*#/, "", $3); sub(/.*[#.]/, "", $4); print $3 " " $2 " " $4 }' "$t/ccalls.idx" | grep -v ' A$' | sort | tr '\n' ',')
+want='u_deep call deep,u_in_n call in_n,u_memb call memb,u_name use two,u_tmpl call tmpl,u_two call two,'
+check "C++: A::f(), A::B::C::f(), f<T>(), N::f<T>() and a.f<T>() are calls, &A::f is a use (got: $got)" '[ "$got" = "$want" ]'
+got=$(echo "$t/ccalls/c.cc" | "$(dirname "$code")/lopan-ts" cpp | awk -F'\t' '$1 == "d" && ($5 == "two" || $5 == "~A" || $5 == "tmpl") { print $5 " " $6 }' | tr '\n' ',')
+check "a mark on a name counts for its definition: a member, called by the language itself (got: $got)" '[ "$got" = "two m,tmpl ,~A me," ]'
+
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))
 

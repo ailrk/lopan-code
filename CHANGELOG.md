@@ -4,6 +4,7 @@
 
 - C++: a member function that returns a pointer or a reference has a box of its own; so do operators, destructors written outside
   their class, functions of a class in a class (`A::B::f`) and specialised templates. They were part of the text around them.
+- C++: `A::f()`, `f<T>()`, `A::f<T>()` and `a.f<T>()` are calls. The first three were recorded as uses, the last not at all.
 
 ## 0.11.0
 

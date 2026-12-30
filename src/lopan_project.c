@@ -46,6 +46,7 @@ typedef struct {
 typedef struct {
     u32 line;
     String8 name;
+    b32 scoped; /* only written after `::` */
 } FAlias;
 typedef struct {
     u32 line;
@@ -70,6 +71,7 @@ typedef struct {
     String8 name;
     PlaceAt node;
     b32 private, member;
+    b32 scoped; /* only X::name is this, never a plain name: a value of an enum class */
 } PName;
 /* a mention: its name and what it is written after (qual) are atoms, as is its type */
 typedef struct {

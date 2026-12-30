@@ -81,6 +81,7 @@ type Matching ('r : region) ('m : region)
 Matching.f : PFile 'r ptr 'r
 Matching.tmp : Arena 'm ptr 'm
 Matching.selfs : SelfCallsOf 'm
+Matching.last : PRef ptr 'r option
 type Mention ('r : region)
 Mention.r : PRef ptr 'r
 Mention.name : String8 'r
@@ -125,6 +126,8 @@ count_candidates : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr 
 match_through_import : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> b32
 in_a_class : Matching 'r 'm ptr -> PRef ptr -> b32
 holder_around : Matching 'r 'm ptr -> PRef ptr -> String8 'r
+no_plain_name : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
+in_the_last : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> Found
 in_own_class : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> Found
 in_this_file : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> Found
 in_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> b32

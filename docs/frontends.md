@@ -59,7 +59,7 @@ separated fields, `\\ \t \n \r` escaped), starting with the line
 ```
 f  <path>                               the records below are about this file
 d  <kind>  <line0>  <line1>  <name>  <flags>  [<line>  <col>  [<holder>]]     a definition
-a  <line>  <name>                       another name for the definition on that line
+a  <line>  <name>  [<flags>]            another name for the definition on that line
 r  <type>  <line>  <col>  <name>  [<flags>  [<after>]]    a mention of a name
 i  <line>  <target>  [<flags>  [<alias>]]                an import
 m  <module>                             the module or package this file says it is
@@ -82,7 +82,8 @@ the name starts.
   of that: `X` for `int X::f() {}`. `X::f` leads to it, and a plain name in
   it means what X has before anything outside of X.
 - **`a`** lets a mention of an enumerator, a constructor or a field lead to
-  the definition that contains it.
+  the definition that contains it. The flag `n`: only when it is written after
+  `::` (`E::Red` of an `enum class E` in C++), never by itself.
 - **`r`** `type` is free; the built-in frontends say `call` and `use`.
   Report mentions generously: the core drops the ones that match nothing.
   `flags` may hold `m`: the name is written after a dot (`x.name`), and
@@ -228,6 +229,7 @@ language either; each language is two files in the language directory.
 | `@outer` | the definition right in this node begins on the line where the node does (`template <class T>` above a function) |
 | `@skip` | the definition at exactly this node is not one (a forward declaration); a mention at this node is not one either (a call of the core library's `map`) |
 | `@alias` | another name for the definition around this node |
+| `@alias.scoped` | the same, for one that is only written after `::`: the `n` flag |
 | `@ref.TYPE` | a mention; the node's text is the name |
 | `@ref.TYPE.member` | the same, written after a dot (`x.name`): the `m` flag above |
 | `@ref.TYPE.common` | the same, for a name the language's own library has on much of what it has (`x.size()`): the flags `mc` |

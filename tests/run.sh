@@ -1112,6 +1112,38 @@ printf '#include "pool.hh"\nint u_h(const Pool::Conf &c) { return c.n; }\nPool::
 "$code" scan "$t/cenum" > "$t/cenum2.idx" 2>/dev/null
 conf=$(awk -F'\t' '$1 == "r" && $2 != "def" && ($6 == "Conf" || $6 == "List") { sub(/.*#/, "", $3); print $3 " " $7 }' "$t/cenum2.idx" | sort | tr '\n' ',')
 check "C++: X::Type leads to the type in the class X (got: $conf)" '[ "$conf" = "u_h pool.hh#Pool.Conf,u_i pool.hh#Pool.List," ]'
+# two enums of one name; a value of an enum class is no plain name, and none of the class the enum is in
+mkdir -p "$t/kinds"
+cat > "$t/kinds/k.hh" <<'X'
+struct Meta { int a;
+    enum class Kind { None, Some };
+};
+struct Other { int a;
+    enum class Kind { None, Left };
+    enum Way { Right, Left };
+};
+enum class Domain { Words };
+namespace utf8 {
+namespace Policy {
+struct Pass { int n; };
+}
+template <class Policy = utf8::Policy::Pass> int u_e() { return 0; }
+}
+template <int m> int paste() { return m; }
+X
+printf 'class Words {\npublic:\n    int n;\n};\n' > "$t/kinds/words.hh"
+cat > "$t/kinds/k.cc" <<'X'
+#include "k.hh"
+#include "words.hh"
+int u_a() { return (int)Meta::Kind::None; }
+int u_b() { return (int)Other::Kind::None; }
+int u_c(Words &w) { return w.n; }
+int u_d() { return Other::Left; }
+int u_f() { return paste<Other::Kind::Left>(); }
+X
+"$code" scan "$t/kinds" > "$t/kinds.idx" 2>/dev/null
+kinds=$(awk -F'\t' '$1 == "r" && $2 != "def" && $6 ~ /^(None|Words|Left|Pass)$/ { sub(/.*#/, "", $3); sub(/.*#/, "", $7); print $3 " " $7 }' "$t/kinds.idx" | sort | tr '\n' ',')
+check "C++: a value leads to its own enum, of two of one name, and hides no class of its name (got: $kinds)" '[ "$kinds" = "u_a Meta.Kind,u_b Other.Kind,u_c Words,u_d Other.Way,u_e Pass,u_f Other.Kind," ]'
 mkdir -p "$t/holder"
 cat > "$t/holder/x.hh" <<'X'
 class Plan {

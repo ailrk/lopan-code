@@ -70,6 +70,7 @@ typedef struct {
 typedef struct {
     u32 byte, line, col, pattern;
     String8 type, name, object;
+    u32 object_byte;
     b32 member, scoped; /* written after a dot; after `::` */
     b32 common;         /* after a dot, and the language's own library has it on much of what it has */
 } Ref;
@@ -739,6 +740,7 @@ internal void blocks(Arena *arena, Lang *l, String8 text, Defs *defs, TSNode nod
 typedef struct {
     u32 byte, line;
     String8 name;
+    b32 scoped; /* only after `::` */
 } Alias;
 
 typedef struct {
@@ -823,6 +825,7 @@ internal Ref *ref_add(Scan *s, u32 byte, u32 line, u32 col, u32 pattern, String8
     r->name = name;
     r->member = r->scoped = r->common = b_false;
     r->object = Str8(0, 0);
+    r->object_byte = 0;
     return r;
 }
 
@@ -891,8 +894,9 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
     Def *def = 0;
     String8 name = { 0 }, label = { 0 };
     u32 name_byte = NOWHERE, name_line = 0, name_col = 0;
-    u32 ref_at = NOWHERE;    /* the mention it caught, if any */
-    String8 object = { 0 };  /* x, of x.name */
+    u32 ref_at = NOWHERE;   /* the mention it caught, if any */
+    String8 object = { 0 }; /* x, of x.name */
+    u32 object_byte = 0;
     u32 import_at = NOWHERE; /* the import it caught, if any */
     String8 import_alias = { 0 };
     u32 local_at = NOWHERE; /* the local name it caught, if any */
@@ -985,6 +989,7 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
             a->byte = b0;
             a->line = p0.row + 1;
             a->name = node_text(text, n);
+            a->scoped = Str8Match(c->arg, Str8Lit("scoped"));
         } break;
 
         case Cap_Ref: {
@@ -1003,6 +1008,7 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
         case Cap_Object:
             /* the name alone: some grammars give `M.` for the M of M.name */
             object = node_text(text, n);
+            object_byte = b0;
             while (object.size && (object.str[object.size - 1] == '.' || object.str[object.size - 1] == ':')) {
                 object.size--;
             }
@@ -1080,6 +1086,7 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
     /* the parts of one match that belong together */
     if (ref_at != NOWHERE) {
         s->refs.v[ref_at].object = object;
+        s->refs.v[ref_at].object_byte = object_byte;
     }
     if (local_at != NOWHERE && local_in.byte1) {
         Local *lc = &s->locals.v[local_at];
@@ -1491,10 +1498,20 @@ internal b32 not_a_mention(Scan *s, Ref *r) {
             return b_true;
         }
     }
-    /* T::name, T a parameter of the template: whose it is only its user knows */
-    b32 of_a_local = r->scoped && r->object.size && is_local(s, r->object, r->byte);
+    /* T::name, T a parameter of the template: whose it is only its user knows. (N::T::name is of N's T) */
+    b32 of_a_local =
+        r->scoped && r->object.size && !after_a_dot(s->text, r->object_byte) && is_local(s, r->object, r->byte);
     b32 of_something = (r->member || r->scoped) && after_a_dot(s->text, r->byte);
     return is_own_name(s, r->byte) || (!of_something && is_local(s, r->name, r->byte)) || of_a_local;
+}
+
+/* by place, and .scoped first */
+internal int cmp_alias(void const *a, void const *b, void *ctx) {
+    (void)ctx;
+    Alias const *x = a, *y = b;
+    if (x->byte != y->byte)
+        return x->byte < y->byte ? -1 : 1;
+    return (int)y->scoped - (int)x->scoped;
 }
 
 internal void write_defs(Scan *s, String8 path) {
@@ -1523,10 +1540,15 @@ internal void write_defs(Scan *s, String8 path) {
         }
         printf("\n");
     }
+    /* (a more general pattern may have the same one without .scoped) */
+    Sort(s->aliases.v, s->aliases.count, sizeof(Alias), cmp_alias, 0);
     for (u32 i = 0; i < s->aliases.count; i++) {
-        printf("a\t%u\t", s->aliases.v[i].line);
-        put_field(s->aliases.v[i].name);
-        printf("\n");
+        Alias *a = &s->aliases.v[i];
+        if (i && a[-1].byte == a->byte)
+            continue;
+        printf("a\t%u\t", a->line);
+        put_field(a->name);
+        printf("%s\n", a->scoped ? "\tn" : "");
     }
 }
 

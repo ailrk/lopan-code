@@ -35,7 +35,8 @@ typedef struct {
     FileAt file;
     PlaceAt node;
     b32 private, member;
-    b32 owned; /* written outside of its class, which the project has: no name by itself, only X::f, x.f, or in X */
+    b32 owned;  /* written outside of its class, which the project has: no name by itself, only X::f, x.f, or in X */
+    b32 scoped; /* only X::name */
 } GName;
 Slice(GNames, GName);
 typedef u32 NameAt; /* one of them, in Matcher.names */
@@ -539,6 +540,14 @@ typedef struct {
     Bytes unsure;
 } Matcher;
 
+/* what a mention was matched to */
+typedef struct {
+    FileAt file;
+    PlaceAt node;
+    b32 guess;
+    b32 told; /* none, but those that it could mean have been told of it (note_unclear) */
+} Match;
+
 /* the file whose mentions are being matched */
 typedef struct {
     u32 count, line;
@@ -554,6 +563,8 @@ typedef struct {
     b32 around_done;   /* `around` is filled for it */
     b32 around_all;    /* ... or it could be in one text with anything */
     SelfCallsOf selfs; /* by node: how often it calls itself, and where first */
+    PRef *last;        /* the last mention that was matched, and to what: X, of X::name */
+    Match last_match;
 } Matching;
 
 /* the mention being matched, and the names it could mean: names[first .. end] */
@@ -566,14 +577,6 @@ typedef struct {
     u32 candidates; /* how many definitions it could mean by name alone (2: two or more) */
     b32 of_a_base;  /* a plain call in a class: maybe of a function that a class it is made from has */
 } Mention;
-
-/* what a mention was matched to */
-typedef struct {
-    FileAt file;
-    PlaceAt node;
-    b32 guess;
-    b32 told; /* none, but those that it could mean have been told of it (note_unclear) */
-} Match;
 
 /* the interface beside a file (u.mli for u.ml), which says what of it is public; 0 if none */
 internal PFile *interface_beside(Project *p, Arena *arena, FileAt i) {
@@ -637,6 +640,7 @@ internal void gather_names(Matcher *m) {
             g->file = i;
             g->node = fn->node;
             g->member = fn->member;
+            g->scoped = fn->scoped;
             g->private = fn->private;
             /* not in the interface: private */
             b32 top = f->nodes[fn->node].parent == NONE;
@@ -955,14 +959,16 @@ internal b32 outermost(Matcher *m, NameAt q) {
 /* at the top of its file, or directly inside a namespace that is (defmodule
  * App.U do ... end): what importing the file gives */
 internal b32 topmost(Matcher *m, NameAt q) {
-    return !m->names.v[q].owned && top_of_file(&m->p->files[m->names.v[q].file], m->names.v[q].node);
+    return !m->names.v[q].owned && !m->names.v[q].scoped &&
+           top_of_file(&m->p->files[m->names.v[q].file], m->names.v[q].node);
 }
 
 /* is q in X, for X::name? In its box, or written as X's; or it is another name of that box itself, as a value is of its enum */
 internal b32 is_of(Matcher *m, Mention *mn, NameAt q, String8 x) {
     PNode *n = name_node(m, q);
     b32 another_name = Str8Match(n->name, x) && !Str8Match(n->name, mn->name);
-    return another_name || held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, x);
+    /* (what an enum class in X has is not X's) */
+    return another_name || (!m->names.v[q].scoped && held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, x));
 }
 
 internal b32 belongs_to(Matcher *m, Mention *mn, NameAt q) {
@@ -1021,14 +1027,19 @@ internal b32 has_topmost(Matcher *m, Matching *mt, Mention *mn) {
     return b_false;
 }
 
+/* a plain name doesn't mean q: it is only known as X::name, or in X */
+internal b32 no_plain_name(Matcher *m, Mention *mn, NameAt q) {
+    GName *g = &m->names.v[q];
+    return !mn->r->member && !mn->r->scoped && (g->scoped || (g->owned && !mn->of_a_base));
+}
+
 /* from another file: what is outermost in it, or a member when the name is written after a dot */
 internal b32 seen_from_outside(Matcher *m, Mention *mn, NameAt q) {
     if (barred(m, mn, q))
         return b_false;
     if (by_whole_name(mn))
         return held(m, mn, q);
-    b32 no_name = m->names.v[q].owned && !mn->r->scoped && !mn->of_a_base;
-    return mn->r->member ? m->names.v[q].member : outermost(m, q) && !no_name;
+    return mn->r->member ? m->names.v[q].member : outermost(m, q) && !no_plain_name(m, mn, q);
 }
 
 /* How many definitions the mention could mean by name alone (counting to
@@ -1112,6 +1123,31 @@ internal b32 in_a_class(Matching *mt, PRef *r) {
     return b_false;
 }
 
+/* 0. X::name, and the X before it was matched: what that X has comes first, for there can be other X with such a name, in this file
+ * too (Meta::Kind::None and Other::Kind::None) */
+internal Found in_the_last(Matcher *m, Matching *mt, Mention *mn, Match *out) {
+    PRef *r = mn->r, *x = mt->last;
+    b32 right_after = x && r->scoped && mn->qual.size && x->name == r->qual && x->line == r->line &&
+                      x->col + mn->qual.size + 2 == r->col;
+    if (!right_after)
+        return Found_None;
+    PFile *f = &m->p->files[mt->last_match.file];
+    for (u32 q = mn->first; q < mn->end; q++) {
+        GName *g = &m->names.v[q];
+        if (g->file != mt->last_match.file)
+            continue;
+        b32 its_value = g->node == mt->last_match.node && r->name != r->qual;
+        b32 in_it = !g->scoped && f->nodes[g->node].parent == mt->last_match.node;
+        if (!its_value && !in_it)
+            continue;
+        out->file = g->file;
+        out->node = g->node;
+        out->guess = mt->last_match.guess;
+        return g->file == mt->i && inside(mt->f, r, g->node) ? Found_Self : Found_It;
+    }
+    return Found_None;
+}
+
 /* 0. a plain name in `int X::f() { ... }`: what X has comes before what is outside of it, as it does in X's own box. The first of
  * this file; or else the only one, first of what this file sees and then of all. If several, nothing here says which X */
 internal Found in_own_class(Matcher *m, Matching *mt, Mention *mn, Match *out) {
@@ -1177,7 +1213,7 @@ internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
             if (r->member && !m->names.v[q].member) {
                 continue;
             }
-            if (m->names.v[q].owned && !r->member && !r->scoped && !mn->of_a_base) {
+            if (no_plain_name(m, mn, q)) {
                 continue;
             }
             if (held(m, mn, q) && f->nodes[m->names.v[q].node].parent == scope) {
@@ -1489,7 +1525,9 @@ internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
     mn.candidates = count_candidates(m, mt, &mn);
 
     Match match = { NONE, NONE, b_false, b_false };
-    Found here = in_own_class(m, mt, &mn, &match);
+    Found here = in_the_last(m, mt, &mn, &match);
+    if (here == Found_None)
+        here = in_own_class(m, mt, &mn, &match);
     if (here == Found_None)
         here = in_this_file(m, mt, &mn, &match);
     if (here == Found_Self) {
@@ -1512,6 +1550,9 @@ internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
     if (r->common && !class_is_near(m, mt, r, &match)) {
         return b_false;
     }
+
+    mt->last = r;
+    mt->last_match = match;
 
     String8 src = place_id(p, mt->f, r->node);
     String8 dst = place_id(p, &p->files[match.file], match.node);

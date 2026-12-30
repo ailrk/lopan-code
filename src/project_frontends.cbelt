@@ -55,7 +55,7 @@ Assembly.last_child : PlacesOrNone 't
 Assembly.names : PNames 'r 'r
 Assembly.sites : PSites 'r 'r
 Assembly.owner : PlacesOrNone 't
-name_add : Assembly 'r 't ptr -> String8 'r -> PlaceAt -> b32 -> b32 -> unit
+name_add : Assembly 'r 't ptr -> String8 'r -> PlaceAt -> b32 -> b32 -> PName 'r ptr 'r
 site_add : Assembly 'r 't ptr -> FDef 'r ptr -> PlaceAt -> unit
 place_defs : Assembly 'r 't ptr -> unit
 place_defs.last : PlaceAt option ptr

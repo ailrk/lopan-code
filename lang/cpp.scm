@@ -25,6 +25,8 @@
 (preproc_ifdef    (enum_specifier !name body: (_)) @def.enum)
 
 (enumerator name: (identifier) @alias)
+; enum class E { Red }: only as E::Red
+(enum_specifier ["class" "struct"] body: (enumerator_list (enumerator name: (identifier) @alias.scoped)))
 
 (preproc_def          name: (identifier) @name) @def.macro
 (preproc_function_def name: (identifier) @name) @def.macro

@@ -605,12 +605,13 @@ typedef struct {
     PlacesOrNone owner; /* the innermost node on each line */
 } Assembly;
 
-internal void name_add(Assembly *a, String8 name, PlaceAt node, b32 member, b32 private) {
+internal PName *name_add(Assembly *a, String8 name, PlaceAt node, b32 member, b32 private) {
     PName *n = &a->names.v[a->name_count++];
     n->name = name;
     n->node = node;
     n->member = member;
     n->private = private;
+    return n;
 }
 
 /* where a definition's name is written, if the frontend said */
@@ -738,7 +739,7 @@ internal void alias_names(Assembly *a) {
         if (at == NONE || Str8Match(a->nodes.v[at].name, al->name) || callable_kind(a->nodes.v[at].kind)) {
             continue;
         }
-        name_add(a, al->name, at, a->nodes.v[at].member, a->nodes.v[at].private);
+        name_add(a, al->name, at, a->nodes.v[at].member, a->nodes.v[at].private)->scoped = al->scoped;
     }
 }
 
@@ -1066,13 +1067,14 @@ internal void answer_def(AnswerFile *a, Fields *fld) {
         d->holder = interned(a->p, field(a->tmp, fld->v[8]));
 }
 
-/* a LINE NAME */
+/* a LINE NAME [FLAGS] */
 internal void answer_alias(AnswerFile *a, Fields *fld) {
     if (a->alias_count == a->aliases.count)
         return;
     FAlias *al = &a->aliases.v[a->alias_count++];
     al->line = line_read(fld->v[1]);
     al->name = interned(a->p, field(a->tmp, fld->v[2]));
+    al->scoped = fld->count > 3 && Str8FindByte(fld->v[3], 'n') != STR8_NOT_FOUND;
 }
 
 /* r TYPE LINE COL NAME [FLAGS [QUALIFIER]] */

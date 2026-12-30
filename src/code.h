@@ -23,11 +23,6 @@
 typedef String8 InProject;
 typedef String8 OnDisk;
 
-/* a text of the program's own, which ends in a 0 */
-static inline String8 literal(char const *s) {
-    return Str8C(s);
-}
-
 /* a node of the index, and a mention, an edge, an attribute, each by its number: the index has no count beside these arrays, so
  * it is asked here */
 static inline Node *node_of(Index *ix, u32 at) {

@@ -169,12 +169,43 @@ static void test_change_while_refreshing(Arena *arena) {
 #endif
 }
 
+/* a place in a file that the index has no lines of is not edited: the file stays as it is */
+static void test_edit_without_lines(Arena *arena) {
+    char tmpl[] = "/tmp/lopan-unit-XXXXXX";
+    char *dir = mkdtemp(tmpl);
+    if (!dir)
+        return;
+    String8 root = Str8C(dir), a = Str8PathJoin(arena, root, Str8Lit("a.txt")), text = Str8Lit("\none\ntwo\n");
+    OS_FileWrite(a, text);
+    Project *p = Code_Open(root, Str8(0, 0), Proj_Quiet | Proj_NoCache);
+    Index *ix = Idx_Make();
+    Code_Index(p, ix);
+    Idx_AddNode(ix, Str8Lit("a.txt#x"), Str8Lit("a.txt"), Str8Lit("function"), Str8Lit("x"), Str8Lit("1"), 0, 0);
+    Idx_AddNode(ix, Str8Lit("b.txt"), Str8Lit("."), Str8Lit("file"), Str8Lit("b.txt"), Str8Lit("2"), 0, 0);
+    Idx_Link(ix);
+    char const *const ops[] = { "remove\ta.txt#x\t\n", "write\ta.txt#x\t\tnew\n", "move\ta.txt#x\t\tb.txt\t\n" };
+    for (u32 i = 0; i < ArrayCount(ops); i++) {
+        Out message = OutMake();
+        CHECK(!Code_Edit(p, ix, Str8C(ops[i]), 0, &message, 0));
+        CHECK(Str8Match(OutString(&message), Str8Lit("a.txt#x has no lines in its file")));
+        CHECK(Str8Match(OS_FileRead(arena, a), text));
+        ArenaRelease(message.arena);
+    }
+    Idx_Release(ix);
+    Code_Close(p);
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
+    if (system(cmd) != 0)
+        fprintf(stderr, "note  could not remove %s\n", dir);
+}
+
 int main(void) {
     Arena *arena = ArenaAlloc(GB(1));
     test_metrics();
     test_project_watch(arena);
     test_watch_long_ways(arena);
     test_change_while_refreshing(arena);
+    test_edit_without_lines(arena);
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

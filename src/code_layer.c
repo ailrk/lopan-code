@@ -245,8 +245,10 @@ internal Layers *layers_copy(Layers *l) {
     Arena *arena = ArenaAlloc(MB(16));
     Layers *c = PushStruct(arena, Layers);
     c->arena = arena;
-    c->v = PushArray(arena, LayerDef, l->count + 1);
+#define CBELT_UNSAFE "the room is made here, for as many as is said"
     c->count = l->count;
+    c->v = PushArray(arena, LayerDef, l->count + 1);
+#undef CBELT_UNSAFE
     for (u32 i = 0; i < l->count; i++) {
         LayerDef *d = layer_at(c, i);
         *d = *layer_at(l, i);
@@ -455,9 +457,7 @@ void Served_Into(Served *s, Index *ix) {
                 w = &s->v[k];
         Table_Say(d, ix, !w);
         if (w)
-#define CBELT_UNSAFE "nobody is told why: what 0 clears can't be seen"
             Table_Take(d, ix, w->answer, 0);
-#undef CBELT_UNSAFE
     }
     Idx_LinkAttrs(ix);
 }

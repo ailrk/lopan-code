@@ -249,7 +249,7 @@ internal void serve_hunks(Project *p, Arena *arena, String8 path, Out *o) {
 /* is `word` among the words of a refresh's flags? */
 internal b32 refresh_flag(String8 flags, char const *word) {
     while (flags.size)
-        if (Str8Match(Str8Eat(&flags, ' '), literal(word)))
+        if (Str8Match(Str8Eat(&flags, ' '), Str8Literal(word)))
             return b_true;
     return b_false;
 }
@@ -300,7 +300,7 @@ internal String8 serve_open(Serving *st, Arena *arena, String8 body, Out *o) {
     char const *const own[] = { "file", "interface", "def", "block" };
     b32 known = b_false;
     for (u32 i = 0; i < ArrayCount(own); i++)
-        known = known || Str8Match(p->grain, literal(own[i]));
+        known = known || Str8Match(p->grain, Str8Literal(own[i]));
     String8 grains = known ? Str8Lit("file interface def block") : Str8Lit("def file interface block");
     String8 answer[4] = { p->root, p->name,
                           Str8Lit("index-parts files edit-move edit-rename edit-remove edit-new edit-many"), grains };
@@ -464,10 +464,13 @@ internal void serve_over(Serving *st) {
 #define ASKER_LOOK_MS 1000
 
 global b32 g_serve_writes; /* an edit is being made, or was a moment ago */
+global u32 g_serve_asker;  /* the program that started this one: written once, before the thread that reads it */
 
 internal void asker_watch(void *arg) {
-    u32 asker = *(u32 *)arg;
-    free(arg);
+#define CBELT_UNSAFE "what OS_ParentPid gave; a global has no type of its own"
+    u32 asker = g_serve_asker;
+#undef CBELT_UNSAFE
+    (void)arg;
     for (;;) {
         OS_SleepMs(ASKER_LOOK_MS);
         /* (a program whose parent ends gets another one; on Windows it keeps the number of the one that is gone) */
@@ -484,12 +487,11 @@ void Code_Serve(u32 flags) {
     in->fd = OS_STDIN;
     Serving st = { .flags = flags };
     b32 writes = b_false; /* an edit was asked for a moment ago */
-    u32 *asker = (u32 *)malloc(sizeof(u32));
-    if (asker) {
-        *asker = OS_ParentPid();
-        if (*asker <= 1 || !OS_ThreadStart(asker_watch, asker)) /* (1: nobody's, from the start) */
-            free(asker);
-    }
+    g_serve_asker = OS_ParentPid();
+#define CBELT_UNSAFE "a thread nobody waits for: what it is given lasts as long as the program"
+    if (g_serve_asker > 1) /* (1: nobody's, from the start) */
+        OS_ThreadStart(asker_watch, &g_serve_asker);
+#undef CBELT_UNSAFE
     for (;;) {
         /* (what was done in the window may be several edits: the next comes at once) */
         if (writes && in->at == in->len && !OS_ReadWithin(in->fd, 1000)) {
@@ -529,7 +531,6 @@ void Code_Serve(u32 flags) {
 
 /* ---- the same, by a call ---- */
 
-#define CBELT_UNSAFE "it has nothing of its own when it is made, and nothing any more after serve_over"
 internal void *call_make(u32 flags) {
     Serving *st = HeapNew(Serving);
     st->flags = flags;
@@ -543,9 +544,9 @@ internal String8 call_ask(void *state, Arena *arena, String8 word, String8 body,
 internal void call_over(void *state) {
     Serving *st = state;
     serve_over(st);
+#define CBELT_UNSAFE "nothing is its own any more after serve_over"
     HeapRelease(st);
-}
-
 #undef CBELT_UNSAFE
+}
 
 CodeByCall const Code_ByCall = { call_make, call_ask, call_over };

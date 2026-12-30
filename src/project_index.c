@@ -192,7 +192,7 @@ internal FileAt resolve_path(Project *p, Arena *arena, GPaths by_base, FileAt fi
             break;
         /* a directory stands for the file in it that speaks for it */
         char const *speakers[] = { "", "index", "__init__", "mod" };
-        String8 look = pass == 0 ? key : literal(speakers[pass]);
+        String8 look = pass == 0 ? key : Str8Literal(speakers[pass]);
         for (usize i = gpath_first(by_base, look); i < by_base.count && Str8Match(by_base.v[i].key, look); i++) {
             FileAt c = by_base.v[i].file;
             if (c == file)
@@ -253,8 +253,8 @@ internal FileAt resolve_path(Project *p, Arena *arena, GPaths by_base, FileAt fi
             alts[0] = "cts";
         }
         for (u32 k = 0; k < 3 && alts[k]; k++) {
-            FileAt at =
-                resolve_path(p, arena, by_base, file, Str8Cat3(arena, no_ext(target), Str8Lit("."), literal(alts[k])));
+            FileAt at = resolve_path(p, arena, by_base, file,
+                                     Str8Cat3(arena, no_ext(target), Str8Lit("."), Str8Literal(alts[k])));
             if (at != NONE)
                 return at;
         }
@@ -438,6 +438,7 @@ Slice(UnclearDefs, UnclearDef);
 Slice(UnclearFiles, UnclearDefs);
 
 Slice(NameAts, NameAt);
+Slice(FilesOrNone, FileAt);
 Slice(Bytes, u8);
 
 /* what matching needs of the whole project, worked out once */
@@ -453,7 +454,7 @@ typedef struct {
 
     /* file i's imports are imp_list[imp_first[i] .. imp_first[i + 1]]: the file each means, or NONE */
     Counts imp_first;
-    FileAts imp_list;
+    FilesOrNone imp_list;
     Bytes imp_passed; /* ... and whether the file passes it on (exports it again) */
 
     /* file t is taken in as text (#include "part.c") by tby_list[tby_first[t] .. tby_first[t + 1]] */
@@ -586,7 +587,7 @@ internal void resolve_imports(Matcher *m) {
         total += p->files[i].imp_count;
     }
     m->imp_first = CountsMakeNoZero(arena, p->file_count + 1);
-    m->imp_list = FileAtsMakeNoZero(arena, total);
+    m->imp_list = FilesOrNoneMakeNoZero(arena, total);
     m->imp_passed = BytesMake(arena, total);
 
     u32 n = 0;
@@ -609,12 +610,7 @@ internal FileAt import_of(Matcher *m, FileAt i, u32 k) {
     return m->imp_list.v[m->imp_first.v[i] + k];
 }
 
-/* is the k-th import of file i text it takes in as its own (#include "part.c") */
-internal b32 takes_in(Matcher *m, FileAt i, u32 k) {
-    return import_of(m, i, k) != NONE && m->p->files[i].imps[k].text;
-}
-
-/* for each file, the files that take its text in */
+/* for each file, the files that take its text in as their own (#include "part.c") */
 internal void find_includers(Matcher *m) {
     Project *p = m->p;
     u32 files = p->file_count, n = 0;
@@ -622,8 +618,9 @@ internal void find_includers(Matcher *m) {
     FileAts by = FileAtsMakeNoZero(m->arena, m->imp_first.v[files]);
     for (u32 i = 0; i < files; i++) {
         for (u32 k = 0; k < p->files[i].imp_count; k++) {
-            if (takes_in(m, i, k)) {
-                included.v[n] = import_of(m, i, k);
+            FileAt to = import_of(m, i, k);
+            if (to != NONE && p->files[i].imps[k].text) {
+                included.v[n] = to;
                 by.v[n++] = i;
             }
         }
@@ -845,7 +842,6 @@ internal b32 match_through_import(Matcher *m, Matching *mt, Mention *mn) {
     Project *p = m->p;
     PFile *f = mt->f;
     b32 is_import = b_false;
-    FileAt target = NONE;
     NameAt found = NONE;
     for (u32 k = 0; k < f->imp_count && found == NONE; k++) {
         if (!Str8Match(f->imps[k].alias, mn->qual)) {
@@ -856,7 +852,6 @@ internal b32 match_through_import(Matcher *m, Matching *mt, Mention *mn) {
         if (to == NONE) {
             continue;
         }
-        target = to;
         for (u32 q = mn->first; q < mn->end && found == NONE; q++) {
             GName *g = &m->names.v[q];
             if (g->file == to && !g->private && top_of_file(&p->files[to], g->node)) {
@@ -866,7 +861,7 @@ internal b32 match_through_import(Matcher *m, Matching *mt, Mention *mn) {
     }
     if (is_import && found != NONE) {
         String8 src = place_id(p, f, mn->r->node);
-        String8 dst = place_id(p, &p->files[target], m->names.v[found].node);
+        String8 dst = place_id(p, &p->files[m->names.v[found].file], m->names.v[found].node);
         add_edge(m->ix, mn->type, src, dst, 1, Str8Lit("name"));
         Idx_AddRef(m->ix, mn->type, src, mn->r->line, mn->r->col, mn->name, dst, b_false);
     }
@@ -1362,7 +1357,8 @@ void Code_Index(Project *p, Index *ix) {
 
     Idx_Link(ix);
     time_note("linking");
-    dir_hash(ix, ix->root);
+    if (ix->root != NONE)
+        dir_hash(ix, ix->root);
     /* labels were matched against hashes before the directories had theirs */
     Idx_LinkLabels(ix);
     time_note("hashes, labels");

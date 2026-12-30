@@ -26,7 +26,7 @@ paints_of : Project 'r ptr 'r -> String8 'a -> Paints 'r
 hunks_of : Project 'r ptr 'r -> Arena 's ptr -> String8 'a -> ProjHunks 's 's
 serve_paints : Project 'r ptr 'r -> String8 'a -> clears Out 'o ptr -> unit
 serve_hunks : Project 'r ptr 'r -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> unit
-refresh_flag : String8 'a -> char const ptr -> b32
+refresh_flag : String8 'a -> char const ptr static -> b32
 serve_greeting : Project 'r ptr 'r -> Arena 's ptr -> clears Out 'o ptr -> unit
 serve_layer : Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> b32
 // another project from here on, or none
@@ -34,6 +34,9 @@ serve_open : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> clears Ou
 serve_grain : clears Serving 'r 'l ptr -> Project 'r ptr 'r -> Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> b32
 serve_refresh : clears Serving 'r 'l ptr -> clears Project 'r ptr 'r -> Served 'l ptr -> Arena 's ptr -> String8 'a -> clears Out 'o ptr -> unit
 serve_one : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> String8 'b -> clears Out 'o ptr -> String8 static
+asker_watch : 'a ptr -> unit
+asker_watch.asker : Pid
+raise : i32 -> i32
 serve_over : clears Serving 'r 'l ptr -> unit
 call_make : u32 -> own Serving 's 'l ptr 's
 call_ask : clears Serving 'r 'l ptr -> Arena 's ptr -> String8 'a -> String8 'b -> clears Out 'o ptr -> String8 static

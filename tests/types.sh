@@ -12,7 +12,7 @@ if ! command -v "$lint" >/dev/null 2>&1; then
         echo "types: not checked, there is no cbelt here"
         exit 0
     fi
-    lint=$(nix build --no-link --print-out-paths github:ailrk/cbelt/v0.2.0)/bin/cbelt
+    lint=$(nix build --no-link --print-out-paths github:ailrk/cbelt/v0.2.1)/bin/cbelt
 fi
 said=$(mktemp)
 trap 'rm -f "$said"' EXIT

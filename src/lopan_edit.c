@@ -92,7 +92,7 @@ internal b32 fail(Edit *e, char const *fmt, String8 a) {
 #undef CBELT_UNSAFE
 
 internal b32 is_kind(Node const *n, char const *k) {
-    return Str8Match(n->kind, literal(k));
+    return Str8Match(n->kind, Str8Literal(k));
 }
 
 internal u32 file_of(Index *ix, u32 at) {
@@ -230,6 +230,13 @@ internal Lines lines_of(Arena *arena, String8 text) {
         l.at.v[k++] = (u32)text.size;
     return l;
 }
+
+/* a line that the index has, in a text */
+#define CBELT_UNSAFE "0 is no line there, and before the first here"
+internal u32 edit_line(u32 line) {
+    return line;
+}
+#undef CBELT_UNSAFE
 
 /* lines a..b, 1-based inclusive, with their line ends */
 internal String8 lines_get(Lines *l, u32 a, u32 b) {
@@ -653,7 +660,7 @@ internal b32 name_importable(Path importer, String8 path) {
             if (!word_char(part.str[i]) || part.str[i] == '.' || (part.str[i] == '\'' && !haskell))
                 return b_false;
         for (u32 k = 0; python && k < ArrayCount(python_words); k++)
-            if (Str8Match(part, literal(python_words[k])))
+            if (Str8Match(part, Str8Literal(python_words[k])))
                 return b_false;
     }
     return b_true;
@@ -1157,7 +1164,7 @@ internal Imports imports_of(Edit *e) {
     ProjImport *imps = Code_Imports(e->p, e->arena, &count);
     Imports all = ImportsMake(e->arena, count);
     for (u32 i = 0; i < count; i++)
-        all.v[i] = (Import){ path_old(imps[i].from), path_old(imps[i].to), imps[i].target, imps[i].line };
+        all.v[i] = (Import){ path_old(imps[i].from), path_old(imps[i].to), imps[i].target, edit_line(imps[i].line) };
     return all;
 }
 #undef CBELT_UNSAFE
@@ -1222,7 +1229,7 @@ internal u32 last_child_line(Index *ix, u32 container) {
     for (u32 k = node_of(ix, container)->first_child; k != NONE; k = node_of(ix, k)->next_sibling) {
         u32 l = is_kind(node_of(ix, k), "group")  ? last_child_line(ix, k)
                 : is_kind(node_of(ix, k), "text") ? 0
-                                                  : node_of(ix, k)->line1;
+                                                  : edit_line(node_of(ix, k)->line1);
         if (l > last)
             last = l;
     }
@@ -1235,14 +1242,15 @@ internal u32 landing_line(Edit *e, u32 container, u32 after, Lines *l) {
     Index *ix = e->ix;
     Node *c = node_of(ix, container);
     if (after != NONE)
-        return node_of(ix, after)->line1;
+        return edit_line(node_of(ix, after)->line1);
     b32 is_file = is_kind(c, "file");
     if (is_file)
         return l->count;
     u32 last = last_child_line(ix, container);
     if (last)
         return last;
-    return c->line1 > c->line0 ? c->line1 - 1 : c->line1;
+    u32 line0 = edit_line(c->line0), line1 = edit_line(c->line1);
+    return line1 > line0 ? line1 - 1 : line1;
 }
 
 /* the node something is put into: for a group, what the group is in */
@@ -1265,6 +1273,12 @@ internal b32 after_find(Edit *e, Id id, u32 to, u32 *after) {
     return b_true;
 }
 #undef CBELT_UNSAFE
+
+/* What is cut out of a file has lines there. If the index says none (0), nothing is done: cut_lines would write the file's
+ * text twice */
+internal b32 lines_known(Edit *e, Node *n, Id id) {
+    return (n->line0 && n->line1) || fail(e, "%.*s has no lines in its file", id.s);
+}
 
 internal b32 op_move(Edit *e, Id id, String8 hash, Id to_id, Id after_id) {
     Index *ix = e->ix;
@@ -1301,6 +1315,9 @@ internal b32 op_move(Edit *e, Id id, String8 hash, Id to_id, Id after_id) {
         return fail(e, "%.*s is not in a file", id.s);
     if (dst_file == NONE)
         return fail(e, "%.*s is not a file or inside one", to_id.s);
+    if (!lines_known(e, n, id))
+        return b_false;
+    u32 line0 = edit_line(n->line0), line1 = edit_line(n->line1);
     u32 after;
     if (!after_find(e, after_id, to, &after))
         return b_false;
@@ -1309,28 +1326,28 @@ internal b32 op_move(Edit *e, Id id, String8 hash, Id to_id, Id after_id) {
     Path src_path = path_node(node_of(ix, src_file)), dst_path = path_node(node_of(ix, dst_file));
     String8 src_text = text_of(e, src_path);
     Lines sl = lines_of(e->arena, src_text);
-    String8 piece = Str8Copy(e->arena, lines_get(&sl, n->line0, n->line1));
+    String8 piece = Str8Copy(e->arena, lines_get(&sl, line0, line1));
     String8 own = n->name.size ? n->name : Str8Cat2(e->arena, Str8Lit("@"), n->kind);
     e->now.s = to == dst_file ? Str8F(e->arena, "%.*s#%.*s", Str8Expand(dst_path.s), Str8Expand(own))
                               : Str8F(e->arena, "%.*s.%.*s", Str8Expand(to_id.s), Str8Expand(own));
     if (src_file == dst_file) {
         Lines dl = sl;
         u32 land = landing_line(e, to, after, &dl);
-        if (land >= n->line0 && land < n->line1)
+        if (land >= line0 && land < line1)
             return fail(e, "%.*s cannot move into itself", id.s);
-        if (land == n->line1 || land + 1 == n->line0)
+        if (land == line1 || land + 1 == line0)
             return fail(e, "%.*s is already there", id.s);
-        String8 cut = cut_lines(e->arena, src_text, n->line0, n->line1);
+        String8 cut = cut_lines(e->arena, src_text, line0, line1);
         /* where the landing line is once the lines above it are gone */
         u32 removed = sl.count - lines_of(e->arena, cut).count;
-        if (land > n->line1)
+        if (land > line1)
             land -= removed;
         return change(e, src_path, paste_lines(e->arena, cut, land, piece), b_false, b_false);
     }
     String8 dst_text = text_of(e, dst_path);
     Lines dl = lines_of(e->arena, dst_text);
     u32 land = landing_line(e, to, after, &dl);
-    return change(e, src_path, cut_lines(e->arena, src_text, n->line0, n->line1), b_false, b_false) &&
+    return change(e, src_path, cut_lines(e->arena, src_text, line0, line1), b_false, b_false) &&
            change(e, dst_path, paste_lines(e->arena, dst_text, land, piece), b_false, b_false);
 }
 
@@ -1347,8 +1364,11 @@ internal b32 op_remove(Edit *e, Id id, String8 hash) {
     u32 f = file_of(ix, at);
     if (f == NONE)
         return fail(e, "%.*s is not in a file", id.s);
+    if (!lines_known(e, n, id))
+        return b_false;
+    u32 line0 = edit_line(n->line0), line1 = edit_line(n->line1);
     Path path = path_node(node_of(ix, f));
-    return change(e, path, cut_lines(e->arena, text_of(e, path), n->line0, n->line1), b_false, b_false);
+    return change(e, path, cut_lines(e->arena, text_of(e, path), line0, line1), b_false, b_false);
 }
 
 internal b32 op_write(Edit *e, Id id, String8 hash, String8 text) {
@@ -1366,10 +1386,13 @@ internal b32 op_write(Edit *e, Id id, String8 hash, String8 text) {
     e->now = id;
     if (at == f)
         return change(e, path, text, b_false, b_false);
+    if (!lines_known(e, n, id))
+        return b_false;
+    u32 line0 = edit_line(n->line0), line1 = edit_line(n->line1);
     String8 old = text_of(e, path);
     Lines l = lines_of(e->arena, old);
-    String8 out = Str8Cat3(e->arena, lines_get(&l, 1, n->line0 - 1), with_newline(e->arena, text),
-                           lines_get(&l, n->line1 + 1, l.count));
+    String8 out = Str8Cat3(e->arena, lines_get(&l, 1, line0 - 1), with_newline(e->arena, text),
+                           lines_get(&l, line1 + 1, l.count));
     return change(e, path, out, b_false, b_false);
 }
 
@@ -1466,7 +1489,7 @@ internal b32 op_rename(Edit *e, Id id, String8 hash, String8 name) {
             Ref *r = ref_of(ix, i);
             if (r->dst != at || !Str8Match(r->name, old) || file_of(ix, r->src) != files.v[k])
                 continue;
-            SitesPush(e->arena, &sites, (Site){ r->line, r->col });
+            SitesPush(e->arena, &sites, (Site){ edit_line(r->line), r->col });
             if (Str8Match(r->type, Str8Lit("def")))
                 at_definition = b_true;
         }
@@ -1511,7 +1534,7 @@ internal b32 op_new(Edit *e, String8 what, String8 said, String8 text) {
 /* ---- applying ---- */
 
 internal void emit(Out *o, char const *op, Path a, String8 b, b32 has_b) {
-    OutStr(o, literal(op));
+    OutStr(o, Str8Literal(op));
     OutStr(o, Str8Lit("\t"));
     OutField(o, a.s);
     if (has_b) {
@@ -1553,7 +1576,7 @@ internal void emit_put(Out *o, Path path, String8 text, u32 mode, String8 now, P
 
 /* op A B [OTHER] */
 internal void emit_other(Out *o, char const *op, Path a, String8 b, Path other) {
-    String8 fields[] = { literal(op), a.s, b, other.s };
+    String8 fields[] = { Str8Literal(op), a.s, b, other.s };
     for (u32 i = 0; i < (other.s.size ? 4u : 3u); i++) {
         if (i)
             OutStr(o, Str8Lit("\t"));

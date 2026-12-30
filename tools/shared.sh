@@ -13,8 +13,10 @@ copy=$root/third_party/lopan
 what="LICENSE
 src/base_cbelt.c src/base_hash.c src/base_hash.h src/base_intern.c src/base_intern.h src/base_sort.c src/base_sort.h
 src/base_string.c src/base_string.h src/base_types.h
-src/os.h src/os_posix.c src/os_shared.c src/os_windows.c
+src/base_hash.cbelt src/base_intern.cbelt src/base_sort.cbelt src/base_string.cbelt src/base_types.cbelt
+src/os.h src/os_posix.c src/os_shared.c src/os_windows.c src/os.cbelt src/os_posix.cbelt src/os_shared.cbelt
 src/lopan_index.c src/lopan_index.h src/lopan_settings.c src/lopan_table.c src/lopan_table.h src/lopan_wire.c src/lopan_wire.h
+src/lopan_index.cbelt src/lopan_settings.cbelt src/lopan_table.cbelt src/lopan_wire.cbelt
 third_party/cbelt
 tests/made.h tests/prop.h tests/refuse.c tests/mac/CoreServices.framework tests/mac/disk.sh tests/mac/like.c"
 [ $# -ge 2 ] || { sed -n 's/^# //p' "$0" | head -2; exit 2; }
@@ -44,8 +46,7 @@ check)
     trap 'rm -rf "$t"' EXIT
     commit=$(cat "$copy/COMMIT")
     at "$commit" "$t/lopan"
-    # (*.cbelt: the types of these files, for cbelt's checker; to go to lopan)
-    diff -r -x COMMIT -x README.md -x '*.cbelt' "$t/lopan" "$copy" || { echo "third_party/lopan is not what lopan has at $commit"; exit 1; }
+    diff -r -x COMMIT -x README.md "$t/lopan" "$copy" || { echo "third_party/lopan is not what lopan has at $commit"; exit 1; }
     echo "third_party/lopan is as in lopan at $commit"
     ;;
 *) sed -n 's/^# //p' "$0" | head -2; exit 2 ;;

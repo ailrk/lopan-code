@@ -334,7 +334,7 @@ internal int cmp_sibling_name(void const *a, void const *b, void *ctx) {
 internal b32 callable_kind(String8 kind) {
     char const *k[] = { "fn", "method", "macro", "theorem", "instance", "label", "test" };
     for (u32 i = 0; i < ArrayCount(k); i++)
-        if (Str8Match(kind, literal(k[i])))
+        if (Str8Match(kind, Str8Literal(k[i])))
             return b_true;
     return b_false;
 }
@@ -347,6 +347,7 @@ Slice(FImps, FImp);
 Slice(PNames, PName);
 Slice(PSites, PSite);
 Slice(Places, PlaceAt);
+Slice(PlacesOrNone, PlaceAt);
 Slice(Counts, u32);
 typedef struct {
     PFile *f;
@@ -357,12 +358,12 @@ typedef struct {
     LineStarts line_at;
     PNodes nodes; /* room for as many as there can be, as in names and sites */
     u32 node_count;
-    Places last_child; /* of each node, by node + 1; [0] is the file's */
-    PNames names;      /* the names others can mean the nodes by */
+    PlacesOrNone last_child; /* of each node, by node + 1; [0] is the file's */
+    PNames names;            /* the names others can mean the nodes by */
     u32 name_count;
     PSites sites; /* where each definition's own name is written */
     u32 site_count;
-    Places owner; /* the innermost node on each line */
+    PlacesOrNone owner; /* the innermost node on each line */
 } Assembly;
 
 internal void name_add(Assembly *a, String8 name, PlaceAt node, b32 member, b32 private) {
@@ -419,7 +420,7 @@ internal void place_defs(Assembly *a) {
         if (d.line1 > f->lines) {
             d.line1 = f->lines;
         }
-        if (d.line1 < d.line0) {
+        if (!d.line1 || d.line1 < d.line0) {
             continue;
         }
 
@@ -575,10 +576,10 @@ internal void text_gaps(Assembly *a, PlaceAt container, u32 def_nodes) {
         while (g0 <= g1 && blank_line(a, g0)) {
             g0++;
         }
-        while (g1 >= g0 && blank_line(a, g1)) {
+        while (g1 && g1 >= g0 && blank_line(a, g1)) {
             g1--;
         }
-        if (g0 <= g1 && a->node_count < a->nodes.count) {
+        if (g1 && g0 <= g1 && a->node_count < a->nodes.count) {
             PNode *n = &nodes.v[a->node_count++];
             n->kind = Str8Lit("text");
             n->line0 = g0;
@@ -628,7 +629,7 @@ internal void assemble(Project *p, PFile *f, FDefs defs, FAliases aliases) {
     a.line_at = line_starts(tmp.arena, text, f->lines);
     Sort(defs.v, defs.count, sizeof(FDef), cmp_fdef, 0);
     a.nodes = PNodesMake(p->arena, defs.count * 2 + 2);
-    a.last_child = PlacesMakeNoZero(tmp.arena, a.nodes.count + 1);
+    a.last_child = PlacesOrNoneMakeNoZero(tmp.arena, a.nodes.count + 1);
     a.names = PNamesMake(p->arena, defs.count + aliases.count + 1);
     a.sites = PSitesMake(p->arena, defs.count + 1);
     for (u32 i = 0; i < a.last_child.count; i++) {
@@ -639,8 +640,8 @@ internal void assemble(Project *p, PFile *f, FDefs defs, FAliases aliases) {
     u32 def_nodes = a.node_count;
 
     /* the innermost definition on each line */
-    a.owner = PlacesMakeNoZero(tmp.arena, f->lines + 2);
-    for (u32 l = 0; l <= f->lines + 1; l++) {
+    a.owner = PlacesOrNoneMakeNoZero(tmp.arena, a.line_at.count); /* a place for each line, and for 0 */
+    for (usize l = 0; l < a.owner.count; l++) {
         a.owner.v[l] = NONE;
     }
     for (u32 i = 0; i < def_nodes; i++) {
@@ -785,14 +786,20 @@ internal void answer_file(AnswerFile *a, String8 path, String8 answer, usize at,
     answer_make_room(a, Str8Skip(answer, next));
 }
 
+#define CBELT_UNSAFE "a frontend says so: what comes from outside is what its place in the record says"
+internal u32 line_read(String8 field) {
+    return (u32)Str8ToU64(field, 10);
+}
+#undef CBELT_UNSAFE
+
 /* d KIND LINE0 LINE1 NAME [FLAGS [NAME_LINE NAME_COL]] */
 internal void answer_def(AnswerFile *a, Fields *fld) {
     if (a->def_count == a->defs.count)
         return;
     FDef *d = &a->defs.v[a->def_count++];
     d->kind = interned(a->p, field(a->tmp, fld->v[1]));
-    d->line0 = (u32)Str8ToU64(fld->v[2], 10);
-    d->line1 = (u32)Str8ToU64(fld->v[3], 10);
+    d->line0 = line_read(fld->v[2]);
+    d->line1 = line_read(fld->v[3]);
     d->name = interned(a->p, field(a->tmp, fld->v[4]));
     String8 flags = fld->count > 5 ? fld->v[5] : (String8){ 0 };
     for (usize k = 0; k < flags.size; k++) {
@@ -810,7 +817,7 @@ internal void answer_def(AnswerFile *a, Fields *fld) {
     if (!d->name.size)
         d->anon = b_true;
     if (fld->count >= 8) {
-        d->name_line = (u32)Str8ToU64(fld->v[6], 10);
+        d->name_line = line_read(fld->v[6]);
         d->name_col = (u32)Str8ToU64(fld->v[7], 10);
     }
 }
@@ -820,7 +827,7 @@ internal void answer_alias(AnswerFile *a, Fields *fld) {
     if (a->alias_count == a->aliases.count)
         return;
     FAlias *al = &a->aliases.v[a->alias_count++];
-    al->line = (u32)Str8ToU64(fld->v[1], 10);
+    al->line = line_read(fld->v[1]);
     al->name = interned(a->p, field(a->tmp, fld->v[2]));
 }
 
@@ -830,19 +837,13 @@ internal void answer_ref(AnswerFile *a, Fields *fld) {
         return;
     PRef *x = &a->refs.v[a->ref_count++];
     x->type = atom(a->p, field(a->tmp, fld->v[1]));
-    x->line = (u32)Str8ToU64(fld->v[2], 10);
+    x->line = line_read(fld->v[2]);
     x->col = (u32)Str8ToU64(fld->v[3], 10);
     x->name = atom(a->p, field(a->tmp, fld->v[4]));
     x->node = NONE;
     x->member = fld->count > 5 && Str8FindByte(fld->v[5], 'm') != STR8_NOT_FOUND;
     x->qual = fld->count > 6 ? atom(a->p, field(a->tmp, fld->v[6])) : 0;
 }
-
-#define CBELT_UNSAFE "a frontend says so: what comes from outside is what its place in the record says"
-internal u32 line_read(String8 field) {
-    return (u32)Str8ToU64(field, 10);
-}
-#undef CBELT_UNSAFE
 
 /* i LINE TARGET [FLAGS [ALIAS]] */
 internal void answer_import(AnswerFile *a, Fields *fld) {

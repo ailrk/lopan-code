@@ -2,7 +2,7 @@
 
 front_serve : Project 'r ptr -> FrontCmd 'r ptr -> unit
 load_frontends : Project 'r ptr -> unit
-front_for : Project 'r ptr -> String8 'a -> String8 'r ptr -> u32 ptr -> FrontAt
+front_for : Project 'r ptr -> String8 'a -> String8 'r ptr -> u32 ptr -> FrontAt option
 cmp_fdef : FDef 'a const ptr -> FDef 'b const ptr -> 'c ptr option -> int
 cmp_paint : Paint const ptr -> Paint const ptr -> 'c ptr option -> int
 cmp_pref : PRef const ptr -> PRef const ptr -> 'c ptr option -> int
@@ -23,6 +23,8 @@ type PNames ('s : region) ('r : region)
 type PSites ('s : region) ('r : region)
 type Places ('r : region)
 Places.v : PlaceAt ptr 'r
+type PlacesOrNone ('r : region)
+PlacesOrNone.v : PlaceAt option ptr 'r
 type Counts ('r : region)
 type SiblingNames ('r : region) ('t : region)
 SiblingNames.nodes : PNodes 'r 'r
@@ -39,20 +41,21 @@ Assembly.arena : Arena 'r ptr 'r
 Assembly.text : String8 't
 Assembly.line_at : LineStarts 't
 Assembly.nodes : PNodes 'r 'r
-Assembly.last_child : Places 't
+Assembly.last_child : PlacesOrNone 't
 Assembly.names : PNames 'r 'r
 Assembly.sites : PSites 'r 'r
-Assembly.owner : Places 't
+Assembly.owner : PlacesOrNone 't
 name_add : Assembly 'r 't ptr -> String8 'r -> PlaceAt -> b32 -> b32 -> unit
 site_add : Assembly 'r 't ptr -> FDef 'r ptr -> PlaceAt -> unit
 place_defs : Assembly 'r 't ptr -> unit
+place_defs.last : PlaceAt option ptr
 alias_names : Assembly 'r 't ptr -> unit
 make_ids : Assembly 'r 't ptr -> u32 -> unit
 blank_line : Assembly 'r 't ptr -> u32 -> b32
-text_gaps : Assembly 'r 't ptr -> PlaceAt -> u32 -> unit
+text_gaps : Assembly 'r 't ptr -> PlaceAt option -> u32 -> unit
 assemble : Project 'r ptr -> PFile 'r ptr 'r -> FDefs 'r 'd -> FAliases 'r 'd -> unit
 
-file_find : Project 'r ptr -> InProject 'a -> FileAt
+file_find : Project 'r ptr -> InProject 'a -> FileAt option
 type Capture ('r : region) where 'r != scratch
 Capture.to : Out 'r ptr 'r option
 Capture.cmd : String8 'r
@@ -77,7 +80,7 @@ answer_file : AnswerFile 'r 't 'c ptr -> String8 'a -> String8 'b -> usize -> us
 answer_def : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
 answer_alias : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
 answer_ref : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
-line_read : String8 'a -> Ix line
+line_read : String8 'a -> Line option
 answer_import : AnswerFile 'r 't 'c ptr -> Fields 'a ptr -> unit
 answer_fields : String8 'a -> Fields 'a
 // nothing points into the answer afterwards

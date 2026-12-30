@@ -49,8 +49,8 @@ Edit.stale : Str8Array 'r 'r
 Edit.unimportable : String8 'r
 
 fail : Edit 'r ptr -> char const ptr -> String8 'a -> b32
-is_kind : Node 'r const ptr -> char const ptr -> b32
-file_of : Index 'r ptr -> Ix node -> Ix node
+is_kind : Node 'r const ptr -> char const ptr static -> b32
+file_of : Index 'r ptr -> Ix node option -> Ix node option
 same_path : Path any 'a -> Path any 'b -> b32
 path_old : String8 'r -> Path old 'r
 path_new : String8 'r -> Path new 'r
@@ -73,24 +73,29 @@ text_of : Edit 'r ptr -> Path any 'a -> String8 'r
 change : Edit 'r ptr -> Path any 'a -> String8 'r -> b32 -> b32 -> b32
 change_moved : Edit 'r ptr -> Path old 'a -> Path new 'b -> String8 'r -> b32
 
+// a line of a text that is worked on, from 1; 0 is before the first, and what a node without text has (Line's none)
+newtype LineAt = u32
+edit_line : Line option -> LineAt
+
 // a text cut into its lines: line n begins at at[n - 1]
 type LineStarts ('r : region)
-LineStarts.v : u32 ptr 'r by Ix line
+LineStarts.v : u32 ptr 'r
 type Lines ('r : region)
 Lines.text : String8 'r
 Lines.at : LineStarts 'r
-Lines.count : Ix line
+Lines.count : LineAt
 lines_of : Arena 'r ptr -> String8 'r -> Lines 'r
-lines_get : Lines 'r ptr -> Ix line -> Ix line -> String8 'r
-line_blank : Lines 'r ptr -> Ix line -> b32
+lines_get : Lines 'r ptr -> LineAt -> LineAt -> String8 'r
+line_blank : Lines 'r ptr -> LineAt -> b32
 with_newline : Arena 'r ptr -> String8 'r -> String8 'r
-cut_lines : Arena 'r ptr -> String8 'r -> Ix line -> Ix line -> String8 'r
-paste_lines : Arena 'r ptr -> String8 'r -> Ix line -> String8 'r -> String8 'r
+cut_lines : Arena 'r ptr -> String8 'r -> LineAt -> LineAt -> String8 'r
+paste_lines : Arena 'r ptr -> String8 'r -> LineAt -> String8 'r -> String8 'r
 
 good_path : String8 'a -> b32
 exists_on_disk : Edit 'r ptr -> Path any 'a -> b32
 // NODE_NONE, and e->error says why
-node_checked : Edit 'r ptr -> Id 'a -> String8 'b -> Ix node
+lines_known : Edit 'r ptr -> Node 'x ptr -> Id 'r -> b32
+node_checked : Edit 'r ptr -> Id 'a -> String8 'b -> Ix node option
 move_tree : Edit 'r ptr -> Ix node -> Path old 'r -> Path new 'r -> b32
 
 path_dir : String8 'a -> String8 'a
@@ -113,7 +118,7 @@ type Import ('r : region)
 Import.from : Path old 'r
 Import.to : Path old 'r
 Import.target : String8 'r
-Import.line : Ix line
+Import.line : LineAt
 type Imports ('s : region) ('r : region)
 type ImportFix ('r : region)
 ImportFix.renamed : RenamedArray 'r 'r
@@ -158,9 +163,9 @@ imports_of : Edit 'r ptr -> Imports 'r 'r
 fix_imports : Edit 'r ptr -> Path old 'r -> Path new 'r -> b32
 
 remove_tree : Edit 'r ptr -> Ix node -> b32
-real_parent_of : Index 'r ptr -> Ix node -> Ix node
-last_child_line : Index 'r ptr -> Ix node -> Ix line
-landing_line : Edit 'r ptr -> Ix into -> Ix after -> Lines 'r ptr -> Ix line
+real_parent_of : Index 'r ptr -> Ix node -> Ix node option
+last_child_line : Index 'r ptr -> Ix node -> LineAt
+landing_line : Edit 'r ptr -> Ix into -> Ix after -> Lines 'r ptr -> LineAt
 op_move : Edit 'r ptr -> Id 'r -> String8 'r -> Id 'r -> Id 'r -> b32
 op_remove : Edit 'r ptr -> Id 'r -> String8 'r -> b32
 op_write : Edit 'r ptr -> Id 'r -> String8 'r -> String8 'r -> b32
@@ -168,16 +173,16 @@ op_insert : Edit 'r ptr -> Id 'r -> Id 'r -> String8 'r -> b32
 op_rename : Edit 'r ptr -> Id 'r -> String8 'r -> String8 'r -> b32
 op_new : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32
 
-Site.line : Ix line
+Site.line : LineAt
 type SiteSlice ('r : region)
 type Sites ('r : region)
 cmp_site : Site const ptr -> Site const ptr -> int
 name_char : u8 -> b32
 
-emit : clears Out 'o ptr -> char const ptr -> Path any 'a -> String8 'b -> b32 -> unit
+emit : clears Out 'o ptr -> char const ptr static -> Path any 'a -> String8 'b -> b32 -> unit
 left_there : Edit 'r ptr -> Change 'r ptr -> String8 'r
 emit_put : clears Out 'o ptr -> Path any 'a -> String8 'b -> u32 -> String8 'c -> Path new 'd -> unit
-emit_other : clears Out 'o ptr -> char const ptr -> Path any 'a -> String8 'a -> Path any 'a -> unit
+emit_other : clears Out 'o ptr -> char const ptr static -> Path any 'a -> String8 'a -> Path any 'a -> unit
 mode_read : String8 'a -> u32 -> u32
 type DirWas ('r : region)
 DirWas.path : Path any 'r

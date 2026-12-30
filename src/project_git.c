@@ -39,7 +39,7 @@ String8 Git_Ask(Arena *arena, OnDisk dir, String8 const *args, u32 count, String
     argv.v[n++] = Str8Lit("-C");
     argv.v[n++] = dir;
     for (u32 i = 0; i < ArrayCount(first); i++)
-        argv.v[n++] = literal(first[i]);
+        argv.v[n++] = Str8Literal(first[i]);
     b32 told = b_false; /* the command: the first that is no -c with its value */
     for (u32 i = 0; i < count; i++) {
         argv.v[n++] = asked.v[i];
@@ -52,7 +52,7 @@ String8 Git_Ask(Arena *arena, OnDisk dir, String8 const *args, u32 count, String
         told = b_true;
         b32 compares = Str8Match(asked.v[i], Str8Lit("diff")) || Str8Match(asked.v[i], Str8Lit("log"));
         for (u32 k = 0; compares && k < ArrayCount(of_diffs); k++)
-            argv.v[n++] = literal(of_diffs[k]);
+            argv.v[n++] = Str8Literal(of_diffs[k]);
     }
     String8 answer = OS_Run(arena, argv.v, n, (String8){ 0 }, input, b_true, code);
     ScratchRelease(t);

@@ -240,7 +240,9 @@ void Scan_TextMetrics(String8 text, u32 *lines, u32 *cols) {
         if (col > widest)
             widest = col;
     }
+#define CBELT_UNSAFE "how many there are is the last one's number"
     *lines = l;
+#undef CBELT_UNSAFE
     *cols = widest;
 }
 

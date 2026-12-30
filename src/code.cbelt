@@ -7,7 +7,6 @@ newtype OnDisk ('r : region) = String8
 // was: nothing from before is good after it
 type Project ('r : region) where 'r != scratch
 
-literal : char const ptr 'a -> String8 'a
 node_of : Index 'x ptr -> Ix node -> Node 'x ptr 'x
 ref_of : Index 'x ptr -> Ix ref -> Ref 'x ptr 'x
 edge_of : Index 'x ptr -> Ix edge -> Edge 'x ptr 'x
@@ -17,7 +16,7 @@ type ProjImport ('r : region)
 ProjImport.from : InProject 'r
 ProjImport.target : String8 'r
 ProjImport.to : InProject 'r
-ProjImport.line : Ix line
+ProjImport.line : Line option
 
 type ProjHunk ('r : region)
 ProjHunk.old : String8 'r
@@ -45,7 +44,7 @@ Code_LastParsed : Project 'r ptr -> u32
 Code_FrontendCount : Project 'r ptr -> u32
 
 Git_Ask : Arena 'r ptr -> OnDisk 'a -> String8 'b const ptr -> u32 -> String8 'c -> i32 ptr -> String8 'r
-Scan_TextMetrics : String8 'a -> u32 ptr -> u32 ptr -> unit
+Scan_TextMetrics : String8 'a -> Line option ptr -> u32 ptr -> unit
 Scan_TextWraps : String8 'a -> u32 -> u32
 
 // what isn't wanted is 0

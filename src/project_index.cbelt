@@ -3,7 +3,7 @@
 dir_hash : Index 'x ptr -> Ix node -> String8 'x
 
 // one of the names, in Matcher.names
-newtype NameAt = u32
+newtype NameAt = u32 none 0xffffffff
 type GName ('r : region)
 GName.name : String8 'r
 type GNames ('s : region) ('r : region)
@@ -18,17 +18,17 @@ cmp_gpath : GPath 'a const ptr -> GPath 'b const ptr -> 'c ptr option -> int
 gpath_first : GPaths 'a 'b -> String8 'c -> usize
 common_prefix : String8 'a -> String8 'b -> usize
 imported_make : Project 'r ptr -> Arena 't ptr -> Imported 'r 't
-mod_file : Project 'r ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt
+mod_file : Project 'r ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt option
 is_python : String8 'a -> b32
 python_likely : Project 'r ptr -> Arena 't ptr -> String8 'a -> String8 'b -> String8 'c -> usize
 python_relative : Arena 't ptr -> String8 'a -> String8 'b -> String8 't
-resolve_import : Project 'r ptr -> Arena 't ptr -> Imported 'a 'b -> FileAt -> String8 'c -> FileAt
-resolve_path : Project 'r ptr -> Arena 't ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt
+resolve_import : Project 'r ptr -> Arena 't ptr -> Imported 'a 'b -> FileAt -> String8 'c -> FileAt option
+resolve_path : Project 'r ptr -> Arena 't ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt option
 type ProjImports ('s : region) ('r : region)
 
 top_of_file : PFile 'r ptr -> PlaceAt -> b32
 held_by : PFile 'r ptr -> PlaceAt -> String8 'a -> b32
-place_id : Project 'r ptr -> PFile 'r ptr -> PlaceAt -> String8 'r
+place_id : Project 'r ptr -> PFile 'r ptr -> PlaceAt option -> String8 'r
 add_edge : Index 'x ptr -> String8 'a -> String8 'b -> String8 'c -> u32 -> String8 'd -> unit
 add_file_nodes : Project 'r ptr -> Index 'x ptr -> Arena 't ptr -> PFile 'r ptr -> unit
 add_files_and_dirs : Project 'r ptr -> Index 'x ptr -> Arena 't ptr -> unit
@@ -55,7 +55,9 @@ Matcher.names : GNames 'r 't
 Matcher.name_at : NameAts 't
 Matcher.imported : Imported 'r 't
 Matcher.imp_first : Counts 't
-Matcher.imp_list : FileAts 't
+type FilesOrNone ('r : region)
+FilesOrNone.v : FileAt option ptr 'r
+Matcher.imp_list : FilesOrNone 't
 Matcher.imp_passed : Bytes 't
 Matcher.tby_first : Counts 't
 Matcher.tby_list : FileAts 't
@@ -85,15 +87,14 @@ interface_beside : Project 'r ptr -> Arena 't ptr -> FileAt -> PFile 'r ptr 'r o
 names_it : PFile 'r ptr -> String8 'a -> b32
 gather_names : Matcher 'r 'x 't ptr -> unit
 resolve_imports : Matcher 'r 'x 't ptr -> unit
-import_of : Matcher 'r 'x 't ptr -> FileAt -> u32 -> FileAt
-takes_in : Matcher 'r 'x 't ptr -> FileAt -> u32 -> b32
+import_of : Matcher 'r 'x 't ptr -> FileAt -> u32 -> FileAt option
 find_includers : Matcher 'r 'x 't ptr -> unit
 type FileList ('r : region)
 FileList.v : FileAt ptr 'r
-unit_add : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm ptr -> FileAt -> unit
+unit_add : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm ptr -> FileAt option -> unit
 unit_down : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm ptr -> u32 -> unit
 unit_of : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm
-node_at_line : PFile 'r ptr -> Ix line -> PlaceAt
+node_at_line : PFile 'r ptr -> Line option -> PlaceAt option
 see_unit_and_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> FileList 'm -> unit
 add_def_sites : Project 'r ptr -> Index 'x ptr -> PFile 'r ptr -> unit
 find_reach : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> unit

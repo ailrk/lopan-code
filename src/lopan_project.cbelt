@@ -1,19 +1,23 @@
 // cbelt's types for lopan_project.c; what is in the files it includes has its own beside each
 
 // what a number is the number of, in the C and here
-newtype FileAt = u32
-newtype PlaceAt = u32
-newtype FrontAt = u32
+newtype FileAt = u32 none 0xffffffff
+newtype PlaceAt = u32 none 0xffffffff
+newtype FrontAt = u32 none 0xffffffff
 newtype Atom = u32
 
 // what a plugin said
 type FDef ('r : region)
 FDef.kind : String8 'r
 FDef.name : String8 'r
+FDef.line0 : Line option
+FDef.line1 : Line option
+FDef.name_line : Line option
 type FAlias ('r : region)
 FAlias.name : String8 'r
+FAlias.line : Line option
 type FImp ('r : region)
-FImp.line : Ix line
+FImp.line : Line option
 FImp.target : String8 'r
 FImp.alias : String8 'r
 
@@ -23,24 +27,30 @@ PNode.id : String8 'r
 PNode.kind : String8 'r
 PNode.name : String8 'r
 PNode.hash : String8 'r
-PNode.parent : PlaceAt
+PNode.parent : PlaceAt option
+PNode.line0 : Line
+PNode.line1 : Line
 type PName ('r : region)
 PName.name : String8 'r
 PName.node : PlaceAt
 PRef.name : Atom
 PRef.qual : Atom
 PRef.type : Atom
-PRef.node : PlaceAt
+PRef.node : PlaceAt option
+PRef.line : Line option
 type PSite ('r : region)
 PSite.name : String8 'r
 PSite.node : PlaceAt
+PSite.line : Line
 
 type PFile ('r : region)
 PFile.path : InProject 'r
 PFile.hash : String8 'r
 PFile.text : String8 'r
+// the number of its last line, and so how many there are
+PFile.lines : Line option
 PFile.head : String8 'r
-PFile.front : FrontAt
+PFile.front : FrontAt option
 PFile.space : String8 'r
 PFile.refs : PRef ptr 'r option
 PFile.imps : FImp 'r ptr 'r option
@@ -92,7 +102,7 @@ Project.watch : own OS_Watch 'r ptr 'r option
 Project.kept_arena : own Arena 'r ptr 'r option
 Project.kept : Kept 'r ptr 'r option
 Project.kept_stamp : String8 'r
-Project.names : own Intern string 'r
+Project.names : own Intern 'r
 Project.text_arena : own Arena 'r ptr 'r option
 
 type Strs ('s : region) ('r : region)

@@ -2,6 +2,7 @@
 #include "code.h"
 
 #include <stdlib.h>
+#include <signal.h>
 
 /*
  * A project: a directory being mapped, kept in memory so that a change on

@@ -417,6 +417,25 @@ internal void serve_over(Serving *st) {
         ArenaRelease(st->sent_arena);
 }
 
+/* Who asks may be gone before it is answered: killed, or it stopped waiting. A reading of a large folder would go on for
+ * nobody, for as long as it takes. So once a second it is looked whether the program that started this one still runs; if
+ * not, this one ends, whatever it does, but not in the midst of an edit */
+#define ASKER_LOOK_MS 1000
+
+global b32 g_serve_writes; /* an edit is being made, or was a moment ago */
+
+internal void asker_watch(void *arg) {
+    u32 asker = *(u32 *)arg;
+    free(arg);
+    for (;;) {
+        OS_SleepMs(ASKER_LOOK_MS);
+        /* (a program whose parent ends gets another one; on Windows it keeps the number of the one that is gone) */
+        b32 gone = OS_ParentPid() != asker || !OS_PidRuns(asker);
+        if (gone && !__atomic_load_n(&g_serve_writes, __ATOMIC_SEQ_CST))
+            raise(SIGTERM);
+    }
+}
+
 /* Answer questions on stdin, on stdout, until stdin ends or `quit`.
  * Nothing else may write to stdout meanwhile. */
 void Code_Serve(u32 flags) {
@@ -424,11 +443,18 @@ void Code_Serve(u32 flags) {
     in->fd = OS_STDIN;
     Serving st = { .flags = flags };
     b32 writes = b_false; /* an edit was asked for a moment ago */
+    u32 *asker = (u32 *)malloc(sizeof(u32));
+    if (asker) {
+        *asker = OS_ParentPid();
+        if (*asker <= 1 || !OS_ThreadStart(asker_watch, asker)) /* (1: nobody's, from the start) */
+            free(asker);
+    }
     for (;;) {
         /* (what was done in the window may be several edits: the next comes at once) */
         if (writes && in->at == in->len && !OS_ReadWithin(in->fd, 1000)) {
             OS_EndWaits(b_false);
             writes = b_false;
+            __atomic_store_n(&g_serve_writes, b_false, __ATOMIC_SEQ_CST);
         }
         /* A frontend that stays is ended when nothing was asked for a while: a refresh does that, but a window that is
          * paused, or behind a connection that sleeps, asks for none. Without one this waits as long as it takes */
@@ -445,6 +471,7 @@ void Code_Serve(u32 flags) {
             if (!writes)
                 OS_EndWaits(b_true);
             writes = b_true;
+            __atomic_store_n(&g_serve_writes, b_true, __ATOMIC_SEQ_CST);
         }
         Out o = OutMake();
         String8 answer = serve_one(&st, t.arena, word, body, &o);

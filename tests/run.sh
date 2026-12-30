@@ -996,5 +996,9 @@ git init -q "$v/other"; git -C "$v/other" -c user.name=t -c user.email=t@example
 out=$(GIT_DIR="$v/other/.git" said "$v/of")
 check "version: ... and from a hook of another repository still its own (got: $out)" '[ "$out" = "1.2.3+$(at)" ]'
 
+# who asked is killed in the midst of a reading: nobody is left to read for. (There was one that read a whole disk, for good)
+out=$(python3 -I "$here/orphan.py" "$code")
+check "serve: killed, who asked leaves nobody behind that reads on (after so many seconds: $out)" '[ "$out" -lt 5 ] 2> /dev/null'
+
 suite_ended=1
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

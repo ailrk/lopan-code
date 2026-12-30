@@ -95,6 +95,7 @@ good_path : String8 'a -> b32
 exists_on_disk : Edit 'r ptr -> Path any 'a -> b32
 // NODE_NONE, and e->error says why
 lines_known : Edit 'r ptr -> Node 'x ptr -> Id 'r -> b32
+landing_known : Edit 'r ptr -> Ix into -> Ix after option -> b32
 node_checked : Edit 'r ptr -> Id 'a -> String8 'b -> Ix node option
 move_tree : Edit 'r ptr -> Ix node -> Path old 'r -> Path new 'r -> b32
 

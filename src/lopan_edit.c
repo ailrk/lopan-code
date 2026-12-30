@@ -1277,7 +1277,13 @@ internal b32 after_find(Edit *e, Id id, u32 to, u32 *after) {
 /* What is cut out of a file has lines there. If the index says none (0), nothing is done: cut_lines would write the file's
  * text twice */
 internal b32 lines_known(Edit *e, Node *n, Id id) {
-    return (n->line0 && n->line1) || fail(e, "%.*s has no lines in its file", id.s);
+    return (n->line0 && n->line0 <= n->line1) || fail(e, "%.*s has no lines in its file", id.s);
+}
+
+/* ... and so has what something is put after, or into: else it would land at the top of the file. (A file may be empty) */
+internal b32 landing_known(Edit *e, u32 to, u32 after) {
+    Node *by = after != NONE ? node_of(e->ix, after) : node_of(e->ix, to);
+    return is_kind(by, "file") || lines_known(e, by, id_node(by));
 }
 
 internal b32 op_move(Edit *e, Id id, String8 hash, Id to_id, Id after_id) {
@@ -1323,6 +1329,8 @@ internal b32 op_move(Edit *e, Id id, String8 hash, Id to_id, Id after_id) {
         return b_false;
     if (after == at)
         return fail(e, "%.*s cannot go after itself", id.s);
+    if (!landing_known(e, to, after))
+        return b_false;
     Path src_path = path_node(node_of(ix, src_file)), dst_path = path_node(node_of(ix, dst_file));
     String8 src_text = text_of(e, src_path);
     Lines sl = lines_of(e->arena, src_text);
@@ -1405,7 +1413,7 @@ internal b32 op_insert(Edit *e, Id to_id, Id after_id, String8 text) {
     if (f == NONE)
         return fail(e, "%.*s is not a file or inside one", to_id.s);
     u32 after;
-    if (!after_find(e, after_id, to, &after))
+    if (!after_find(e, after_id, to, &after) || !landing_known(e, to, after))
         return b_false;
     Path path = path_node(node_of(ix, f));
     String8 old = text_of(e, path);
@@ -2091,8 +2099,8 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
         OutStr(message, Str8F(e->arena, "%u import%s rewritten", e->rewrites, e->rewrites == 1 ? "" : "s and names"));
     if (ok && message && e->stale.count) {
         b32 one = e->stale.count == 1;
-        OutStr(message, Str8F(e->arena, "%s%zu file%s still import%s the old name", e->rewrites ? "; " : "",
-                              e->stale.count, one ? "" : "s", one ? "s" : ""));
+        OutStr(message, Str8F(e->arena, "%s%llu file%s still import%s the old name", e->rewrites ? "; " : "",
+                              (unsigned long long)e->stale.count, one ? "" : "s", one ? "s" : ""));
         if (e->unimportable.size)
             OutStr(message, Str8F(e->arena, ", as %.*s can't be imported", Str8Expand(e->unimportable)));
         OutStr(message, Str8Lit(": "));

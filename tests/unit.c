@@ -182,12 +182,21 @@ static void test_edit_without_lines(Arena *arena) {
     Code_Index(p, ix);
     Idx_AddNode(ix, Str8Lit("a.txt#x"), Str8Lit("a.txt"), Str8Lit("function"), Str8Lit("x"), Str8Lit("1"), 0, 0);
     Idx_AddNode(ix, Str8Lit("b.txt"), Str8Lit("."), Str8Lit("file"), Str8Lit("b.txt"), Str8Lit("2"), 0, 0);
+    Idx_AddNode(ix, Str8Lit("a.txt#y"), Str8Lit("a.txt"), Str8Lit("function"), Str8Lit("y"), Str8Lit("3"), 3, 2);
+    Idx_AddNode(ix, Str8Lit("a.txt#z"), Str8Lit("a.txt"), Str8Lit("function"), Str8Lit("z"), Str8Lit("4"), 2, 2);
     Idx_Link(ix);
-    char const *const ops[] = { "remove\ta.txt#x\t\n", "write\ta.txt#x\t\tnew\n", "move\ta.txt#x\t\tb.txt\t\n" };
+    /* x has no lines, y's are the wrong way round, z is as it should be. The place that is refused, and the operation */
+    char const *const ops[][2] = {
+        { "x", "remove\ta.txt#x\t\n" },          { "x", "write\ta.txt#x\t\tnew\n" },
+        { "x", "move\ta.txt#x\t\tb.txt\t\n" },   { "y", "remove\ta.txt#y\t\n" },
+        { "y", "write\ta.txt#y\t\tnew\n" },      { "x", "insert\ta.txt\ta.txt#x\tnew\n" },
+        { "x", "insert\ta.txt#x\t\tnew\n" },     { "x", "move\ta.txt#z\t\ta.txt\ta.txt#x\n" },
+        { "x", "move\ta.txt#z\t\ta.txt#x\t\n" },
+    };
     for (u32 i = 0; i < ArrayCount(ops); i++) {
         Out message = OutMake();
-        CHECK(!Code_Edit(p, ix, Str8C(ops[i]), 0, &message, 0));
-        CHECK(Str8Match(OutString(&message), Str8Lit("a.txt#x has no lines in its file")));
+        CHECK(!Code_Edit(p, ix, Str8C(ops[i][1]), 0, &message, 0));
+        CHECK(Str8Match(OutString(&message), Str8F(arena, "a.txt#%s has no lines in its file", ops[i][0])));
         CHECK(Str8Match(OS_FileRead(arena, a), text));
         ArenaRelease(message.arena);
     }

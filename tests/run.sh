@@ -988,7 +988,7 @@ int (*u_name())() { return &A::two; }
 X
 "$code" scan "$t/ccalls" > "$t/ccalls.idx" 2>/dev/null
 got=$(awk -F'\t' '$1 == "e" && $3 ~ /#u_/ { sub(/.*#/, "", $3); sub(/.*[#.]/, "", $4); print $3 " " $2 " " $4 }' "$t/ccalls.idx" | grep -v ' A$' | sort | tr '\n' ',')
-want='u_deep call deep,u_in_n call in_n,u_memb call memb,u_name use two,u_tmpl call tmpl,u_two call two,'
+want='u_deep call deep,u_deep use B,u_in_n call in_n,u_memb call memb,u_name use two,u_tmpl call tmpl,u_two call two,'
 check "C++: A::f(), A::B::C::f(), f<T>(), N::f<T>() and a.f<T>() are calls, &A::f is a use (got: $got)" '[ "$got" = "$want" ]'
 got=$(echo "$t/ccalls/c.cc" | "$(dirname "$code")/lopan-ts" cpp | awk -F'\t' '$1 == "d" && ($5 == "two" || $5 == "~A" || $5 == "tmpl") { print $5 " " $6 }' | tr '\n' ',')
 check "a mark on a name counts for its definition: a member, called by the language itself (got: $got)" '[ "$got" = "two m,tmpl ,~A me," ]'
@@ -1112,6 +1112,44 @@ printf '#include "pool.hh"\nint u_h(const Pool::Conf &c) { return c.n; }\nPool::
 "$code" scan "$t/cenum" > "$t/cenum2.idx" 2>/dev/null
 conf=$(awk -F'\t' '$1 == "r" && $2 != "def" && ($6 == "Conf" || $6 == "List") { sub(/.*#/, "", $3); print $3 " " $7 }' "$t/cenum2.idx" | sort | tr '\n' ',')
 check "C++: X::Type leads to the type in the class X (got: $conf)" '[ "$conf" = "u_h pool.hh#Pool.Conf,u_i pool.hh#Pool.List," ]'
+mkdir -p "$t/holder"
+cat > "$t/holder/x.hh" <<'X'
+class Plan {
+    enum Want { Start, Stop };
+    Plan();
+    int go(int a);
+    int step(int a);
+    int count(int a);
+    int ready;
+};
+X
+cat > "$t/holder/x.cc" <<'X'
+#include "x.hh"
+Plan::Plan() {}
+int Plan::step(int a) { return ready; }
+int Plan::go(int a) {
+    Want w = Start;
+    return step(a);
+}
+int Plan::count(int a) { return Plan::count(a - 1); }
+int free_one(int a) { return step(a) + Want(); }
+X
+cat > "$t/holder/y.cc" <<'X'
+class Other {
+    enum Want { Start, Stop };
+    int step(int a);
+    int ready;
+};
+int Other::step(int a) { return 1; }
+int step(int a) { return 2; }
+int call(int a) { return Plan::step(a) + Other::step(a); }
+X
+"$code" scan "$t/holder" > "$t/holder.idx" 2>/dev/null
+holder=$(awk -F'\t' '$1 == "r" && $2 != "def" && $2 != "declare" && $6 != "Other" && $6 != "Plan" { sub(/.*#/, "", $3); print $3 " " $6 " " $7 }' "$t/holder.idx" | sort | tr '\n' ',')
+check "C++: a function outside its class is that class's, and finds what the class has (got: $holder)" '[ "$holder" = "call step x.cc#step,call step y.cc#step,go Start x.hh#Plan.Want,go Want x.hh#Plan.Want,go step x.cc#step," ]'
+holder=$(awk -F'\t' '$1 == "r" && $2 == "use" && $6 == "Plan" { print $7 }' "$t/holder.idx" | sort -u)
+check "C++: X in X::f() {} is the class, not its constructor (got: $holder)" '[ "$holder" = "x.hh#Plan" ]'
+check "C++: X::f() in X::f, outside its class, calls itself" 'has "$t/holder.idx" "^a\tx.cc#count\titself\t"'
 check "C++: T, a parameter of the template, is no type of the project, and T::two no function of it (got: $got)" '[ "$got" = "u_e T T,u_e two two," ]'
 
 # a template right above another function is no comment of it

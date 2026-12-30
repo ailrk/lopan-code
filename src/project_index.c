@@ -35,6 +35,7 @@ typedef struct {
     FileAt file;
     PlaceAt node;
     b32 private, member;
+    b32 owned; /* written outside of its class, which the project has: no name by itself, only X::f, x.f, or in X */
 } GName;
 Slice(GNames, GName);
 typedef u32 NameAt; /* one of them, in Matcher.names */
@@ -351,9 +352,11 @@ internal b32 top_of_file(PFile *f, PlaceAt node) {
     return f->nodes[up].parent == NONE && Str8Match(f->nodes[up].kind, Str8Lit("namespace"));
 }
 
-/* is the definition inside something called `name`? App.Util holds for
+/* is the definition inside something called `name`, or written as its (int Util::f() {})? App.Util holds for
  * Util, and Util for App.Util */
 internal b32 held_by(PFile *f, PlaceAt node, String8 name) {
+    if (name.size && Str8Match(f->nodes[node].holder, name))
+        return b_true;
     u32 up = f->nodes[node].parent;
     if (up == NONE)
         return b_false;
@@ -561,6 +564,7 @@ typedef struct {
     b32 typed; /* Name.member, Name written like a type or a module; Name::x, and some Name holds an x */
     b32 not_inside; /* X::name, no X holds it, and something at the top of a file is called so: no other class's member is meant */
     u32 candidates; /* how many definitions it could mean by name alone (2: two or more) */
+    b32 of_a_base;  /* a plain call in a class: maybe of a function that a class it is made from has */
 } Mention;
 
 /* what a mention was matched to */
@@ -588,6 +592,24 @@ internal b32 names_it(PFile *face, String8 name) {
         if (Str8Match(face->names[q].name, name)) {
             return b_true;
         }
+    }
+    return b_false;
+}
+
+/* a class called so, or anything else that isn't a function (its constructor, written outside of it, has the same name) */
+internal b32 is_class(PNode *n, String8 name) {
+    b32 function = Str8Match(n->kind, Str8Lit("fn")) || Str8Match(n->kind, Str8Lit("method"));
+    return !function && Str8Match(n->name, name);
+}
+
+/* does the project have a class called so? A namespace is no box: `void Space::f() {}` is as good as f */
+internal b32 has_class(Matcher *m, String8 name) {
+    Atom a = atom(m->p, name);
+    if (a >= m->atoms)
+        return b_false;
+    for (u32 q = m->name_at.v[a]; q < m->name_at.v[a + 1]; q++) {
+        if (is_class(&m->p->files[m->names.v[q].file].nodes[m->names.v[q].node], name))
+            return b_true;
     }
     return b_false;
 }
@@ -637,6 +659,11 @@ internal void gather_names(Matcher *m) {
         m->name_at.v[a + 1] += m->name_at.v[a];
     }
 #undef CBELT_UNSAFE
+    for (u32 q = 0; q < nn; q++) {
+        GName *g = &m->names.v[q];
+        String8 holder = p->files[g->file].nodes[g->node].holder;
+        g->owned = holder.size && has_class(m, holder);
+    }
 }
 
 /* what every file imports, first: a name is looked for along these */
@@ -928,14 +955,18 @@ internal b32 outermost(Matcher *m, NameAt q) {
 /* at the top of its file, or directly inside a namespace that is (defmodule
  * App.U do ... end): what importing the file gives */
 internal b32 topmost(Matcher *m, NameAt q) {
-    return top_of_file(&m->p->files[m->names.v[q].file], m->names.v[q].node);
+    return !m->names.v[q].owned && top_of_file(&m->p->files[m->names.v[q].file], m->names.v[q].node);
 }
 
-/* is q in X, for X::name? In its box; or it is another name of that box itself, as a value is of its enum */
-internal b32 belongs_to(Matcher *m, Mention *mn, NameAt q) {
+/* is q in X, for X::name? In its box, or written as X's; or it is another name of that box itself, as a value is of its enum */
+internal b32 is_of(Matcher *m, Mention *mn, NameAt q, String8 x) {
     PNode *n = name_node(m, q);
-    b32 another_name = Str8Match(n->name, mn->qual) && !Str8Match(n->name, mn->name);
-    return another_name || held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, mn->qual);
+    b32 another_name = Str8Match(n->name, x) && !Str8Match(n->name, mn->name);
+    return another_name || held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, x);
+}
+
+internal b32 belongs_to(Matcher *m, Mention *mn, NameAt q) {
+    return is_of(m, mn, q, mn->qual);
 }
 
 /* Name.member, with Name written like a type or a module: only a member of
@@ -964,8 +995,7 @@ internal b32 barred(Matcher *m, Mention *mn, NameAt q) {
     return !mn->qual.size || (mn->not_inside && !topmost(m, q));
 }
 
-/* X::name, and the project has an X with that name in it: that is meant, and no other. (A function written outside its class, as
- * `int X::f() {}`, doesn't say here whose it is: where there are only such, any of the name will do) */
+/* X::name, and the project has an X with that name in it: that is meant, and no other */
 internal b32 has_holder(Matcher *m, Matching *mt, Mention *mn) {
     for (u32 q = mn->first; q < mn->end && mn->r->scoped && mn->qual.size; q++) {
         if (same_space(m, mt, q) && belongs_to(m, mn, q))
@@ -997,7 +1027,8 @@ internal b32 seen_from_outside(Matcher *m, Mention *mn, NameAt q) {
         return b_false;
     if (by_whole_name(mn))
         return held(m, mn, q);
-    return mn->r->member ? m->names.v[q].member : outermost(m, q);
+    b32 no_name = m->names.v[q].owned && !mn->r->scoped && !mn->of_a_base;
+    return mn->r->member ? m->names.v[q].member : outermost(m, q) && !no_name;
 }
 
 /* How many definitions the mention could mean by name alone (counting to
@@ -1062,6 +1093,59 @@ typedef enum {
     Found_Self, /* the definition the mention is in: says nothing */
 } Found;
 
+/* whose the function around the mention is, where it stands outside of its class; empty if nobody's */
+internal String8 holder_around(Matching *mt, PRef *r) {
+    for (PlaceAt up = r->node; up != NONE; up = mt->f->nodes[up].parent) {
+        if (mt->f->nodes[up].holder.size)
+            return mt->f->nodes[up].holder;
+    }
+    return (String8){ 0 };
+}
+
+/* is the mention in a class, or in a function of one that stands outside of it? */
+internal b32 in_a_class(Matching *mt, PRef *r) {
+    for (PlaceAt up = r->node; up != NONE; up = mt->f->nodes[up].parent) {
+        PNode *n = &mt->f->nodes[up];
+        if (n->holder.size || Str8Match(n->kind, Str8Lit("struct")) || Str8Match(n->kind, Str8Lit("class")))
+            return b_true;
+    }
+    return b_false;
+}
+
+/* 0. a plain name in `int X::f() { ... }`: what X has comes before what is outside of it, as it does in X's own box. The first of
+ * this file; or else the only one, first of what this file sees and then of all. If several, nothing here says which X */
+internal Found in_own_class(Matcher *m, Matching *mt, Mention *mn, Match *out) {
+    PRef *r = mn->r;
+    String8 x = r->member || r->scoped ? (String8){ 0 } : holder_around(mt, r);
+    if (!x.size)
+        return Found_None;
+    b32 itself =
+        Str8Match(x, mn->name); /* X in X's own function is the class, not its constructor, nor a value X of an enum */
+    NameAt best = NONE;
+    u32 best_near = 0, ties = 0;
+    for (u32 q = mn->first; q < mn->end; q++) {
+        GName *g = &m->names.v[q];
+        b32 hidden = g->private && m->unit_seen.v[g->file] != mt->i + 1;
+        b32 meant = itself ? is_class(name_node(m, q), x) : is_of(m, mn, q, x);
+        if (hidden || !same_space(m, mt, q) || !meant)
+            continue;
+        u32 near = g->file == mt->i ? 3 : m->imp_seen.v[g->file] == mt->i + 1 ? 2 : 1;
+        b32 same = best != NONE && g->file == m->names.v[best].file && g->node == m->names.v[best].node;
+        if (near > best_near) {
+            best = q;
+            best_near = near;
+            ties = 0;
+        } else if (near == best_near && near < 3 && !same) {
+            ties++;
+        }
+    }
+    if (best == NONE || ties)
+        return Found_None;
+    out->file = m->names.v[best].file;
+    out->node = m->names.v[best].node;
+    return out->file == mt->i && inside(mt->f, r, out->node) ? Found_Self : Found_It;
+}
+
 /* 1. this file: the nearest scope around the mention that defines the name */
 internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
     PFile *f = mt->f;
@@ -1091,6 +1175,9 @@ internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
             }
             /* x.name is a member of something: only what the frontend says is one */
             if (r->member && !m->names.v[q].member) {
+                continue;
+            }
+            if (m->names.v[q].owned && !r->member && !r->scoped && !mn->of_a_base) {
                 continue;
             }
             if (held(m, mn, q) && f->nodes[m->names.v[q].node].parent == scope) {
@@ -1365,10 +1452,13 @@ internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
     }
     mn.typed = r->member ? mn.qual.size && mn.qual.str[0] >= 'A' && mn.qual.str[0] <= 'Z' : has_holder(m, mt, &mn);
     mn.not_inside = r->scoped && mn.qual.size && !mn.typed && has_topmost(m, mt, &mn);
+    mn.of_a_base = !r->member && !r->scoped && Str8Match(mn.type, Str8Lit("call")) && in_a_class(mt, r);
     mn.candidates = count_candidates(m, mt, &mn);
 
     Match match = { NONE, NONE, b_false, b_false };
-    Found here = in_this_file(m, mt, &mn, &match);
+    Found here = in_own_class(m, mt, &mn, &match);
+    if (here == Found_None)
+        here = in_this_file(m, mt, &mn, &match);
     if (here == Found_Self) {
         SelfCalls *s = &mt->selfs.v[match.node];
         if (Str8Match(mn.type, Str8Lit("call"))) {

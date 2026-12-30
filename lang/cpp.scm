@@ -101,7 +101,8 @@
             (dependent_name (template_function name: (identifier) @ref.call.scoped))])])])])])
 ; X::f only spoken of: &X::f, X::Red; and X::Type
 (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
-  name: [(identifier) @ref.use.scoped (type_identifier) @ref.use.scoped (template_type name: (type_identifier) @ref.use.scoped)])
+  name: [(identifier) @ref.use.scoped (type_identifier) @ref.use.scoped (template_type name: (type_identifier) @ref.use.scoped)
+    (qualified_identifier scope: [(namespace_identifier) @ref.use.scoped (template_type name: (type_identifier) @ref.use.scoped)])])
 ; the language's own library: std::max is no max of the project
 (qualified_identifier scope: (namespace_identifier) @_n name: [
   (identifier) @skip (type_identifier) @skip (template_function name: (identifier) @skip) (template_type name: (type_identifier) @skip)
@@ -225,24 +226,25 @@
 ; f, operator+, f<int>, and outside their class A::f, A::B::f, A::B::C::f
 (function_definition declarator: [
   (function_declarator declarator: [(identifier) @name (operator_name) @name @entry (template_function name: (identifier) @name)
-    (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
-      (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
-        (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])])
+    (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+      (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+        (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])])
   (_ (function_declarator declarator: [(identifier) @name (operator_name) @name @entry (template_function name: (identifier) @name)
-    (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
-      (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
-        (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])]))
+    (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+      (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+        (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])]))
   (_ (_ (function_declarator declarator: [(identifier) @name (operator_name) @name @entry (template_function name: (identifier) @name)
-    (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
-      (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
-        (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])])))]) @def.fn
+    (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+      (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+        (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]? name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])])))]) @def.fn
 ; ... and the rare ones: `T ***f()`, `T (*f())(int)`, `T (&f())[3]`
 (function_definition declarator: [
   (pointer_declarator (_ (_ (function_declarator declarator: [(identifier) (field_identifier)] @name))))
   (_ declarator: (parenthesized_declarator (_ (function_declarator declarator: [(identifier) (field_identifier)] @name))))]) @def.fn
 ; operator bool(): its type is its name, and it has no function_declarator
 (field_declaration_list (function_definition declarator: (operator_cast) @name @entry) @def.method)
-(function_definition declarator: (qualified_identifier name: (operator_cast) @name @member @entry)) @def.fn
+(function_definition declarator: (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]?
+  name: (operator_cast) @name @member @entry)) @def.fn
 
 (alias_declaration name: (type_identifier) @name) @def.type
 (field_declaration_list (function_definition) @member)

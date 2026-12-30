@@ -48,8 +48,8 @@ typedef enum {
     Cap_Local,     /* @local       a name bound here (parameter, local variable) */
     Cap_Scope,     /* @scope       where such names end */
     Cap_Qualified, /* @qualified   the import on this node's line gives its names only through its alias */
-    Cap_Object,    /* @object      in a pattern with a @ref: what the name is written after (x in x.name) */
-    Cap_Module,    /* @module.name the module or package this file says it is (dots become slashes) */
+    Cap_Object, /* @object      in a pattern with a @ref: what the name is written after (x in x.name); with a @def: whose it is */
+    Cap_Module, /* @module.name the module or package this file says it is (dots become slashes) */
 } CapKind;
 
 typedef struct {
@@ -61,6 +61,7 @@ typedef struct {
     TSNode node;
     u32 byte0, byte1, line0, line1, pattern, name_byte, name_line, name_col;
     String8 kind, name;
+    String8 holder; /* what it is a member of, where it is written outside of that: X of `int X::f() {}` */
     b32 anon, private, skip, seq, member, open, entry;
 } Def;
 
@@ -1084,6 +1085,7 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
         def->name_col = name_col;
         if (name.size) {
             def->name = name;
+            def->holder = object;
         } else {
             /* no name: anonymous, though a label may say what it is */
             def->anon = b_true;
@@ -1476,6 +1478,10 @@ internal void write_defs(Scan *s, String8 path) {
                d->entry ? "e" : "");
         if (d->name_line) {
             printf("\t%u\t%u", d->name_line, d->name_col);
+        }
+        if (d->name_line && d->holder.size) {
+            printf("\t");
+            put_field(d->holder);
         }
         printf("\n");
     }

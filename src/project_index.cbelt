@@ -90,6 +90,8 @@ Mention.type : String8 'r
 // 0: there is none
 interface_beside : Project 'r ptr -> Arena 't ptr -> FileAt -> PFile 'r ptr 'r option
 names_it : PFile 'r ptr -> String8 'a -> b32
+is_class : PNode 'r ptr -> String8 'a -> b32
+has_class : Matcher 'r 'x 't ptr -> String8 'a -> b32
 gather_names : Matcher 'r 'x 't ptr -> unit
 resolve_imports : Matcher 'r 'x 't ptr -> unit
 import_of : Matcher 'r 'x 't ptr -> FileAt -> u32 -> FileAt option
@@ -110,6 +112,7 @@ same_space : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> NameAt -> b32
 name_node : Matcher 'r 'x 't ptr -> NameAt -> PNode 'r ptr 'r
 outermost : Matcher 'r 'x 't ptr -> NameAt -> b32
 topmost : Matcher 'r 'x 't ptr -> NameAt -> b32
+is_of : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> String8 'a -> b32
 belongs_to : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
 held : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
 inside : PFile 'r ptr -> PRef ptr -> PlaceAt -> b32
@@ -120,6 +123,9 @@ has_topmost : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> b3
 seen_from_outside : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
 count_candidates : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> u32
 match_through_import : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> b32
+in_a_class : Matching 'r 'm ptr -> PRef ptr -> b32
+holder_around : Matching 'r 'm ptr -> PRef ptr -> String8 'r
+in_own_class : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> Found
 in_this_file : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> Found
 in_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> b32
 shared_depth : String8 'a -> String8 'b -> u32

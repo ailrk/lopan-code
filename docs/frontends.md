@@ -58,7 +58,7 @@ separated fields, `\\ \t \n \r` escaped), starting with the line
 
 ```
 f  <path>                               the records below are about this file
-d  <kind>  <line0>  <line1>  <name>  <flags>     a definition
+d  <kind>  <line0>  <line1>  <name>  <flags>  [<line>  <col>  [<holder>]]     a definition
 a  <line>  <name>                       another name for the definition on that line
 r  <type>  <line>  <col>  <name>  [<flags>  [<after>]]    a mention of a name
 i  <line>  <target>  [<flags>  [<alias>]]                an import
@@ -76,7 +76,10 @@ the name starts.
   one step of its parent, which is then drawn top to bottom in source
   order; `m` it is a member of something (a method); `e` something outside
   the code may call it (the language, a library, a test runner), so that nothing
-  names it doesn't mean that it is unused.
+  names it doesn't mean that it is unused. `line` and `col` are where the
+  name is written. `holder` is whose it is, for one that is written outside
+  of that: `X` for `int X::f() {}`. `X::f` leads to it, and a plain name in
+  it means what X has before anything outside of X.
 - **`a`** lets a mention of an enumerator, a constructor or a field lead to
   the definition that contains it.
 - **`r`** `type` is free; the built-in frontends say `call` and `use`.
@@ -223,7 +226,7 @@ language either; each language is two files in the language directory.
 | `@ref.TYPE` | a mention; the node's text is the name |
 | `@ref.TYPE.member` | the same, written after a dot (`x.name`): the `m` flag above |
 | `@ref.TYPE.scoped` | the same, written after `::` (`X::name`, with X as `@object`, or `::name`): the `n` flag |
-| `@object` | in a pattern with a `@ref`: what the name is written after (`x` of `x.name`, `M` of `M.name`) |
+| `@object` | in a pattern with a `@ref`: what the name is written after (`x` of `x.name`, `M` of `M.name`); with a `@def`: whose it is, where it stands outside of that (`X` of `int X::f() {}`) |
 | `@qualified` | the import on this node's lines gives its names only through its alias |
 | `@scan.TYPE` | unparsed text (a C macro body): every identifier in it is a mention |
 | `@import.path` | an import target; quotes are stripped |

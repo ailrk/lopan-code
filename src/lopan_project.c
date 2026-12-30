@@ -38,6 +38,7 @@ typedef u32 Atom;    /* a name kept once (atom()) */
 
 typedef struct {
     String8 kind, name;
+    String8 holder; /* whose it is, where it is written outside of that: X of `int X::f() {}` */
     u32 line0, line1, name_line, name_col;
     b32 anon, private, seq, member, entry; /* entry: something outside the code calls it */
 } FDef;
@@ -55,6 +56,7 @@ typedef struct {
 
 typedef struct {
     String8 id, kind, name, hash;
+    String8 holder; /* whose it is, where it stands outside of that (FDef) */
     u32 line0, line1, cols, wraps, wraps_full;
     u32 name_line;          /* where its name is written; 0 not known */
     u32 sig;                /* a function's head: its doc comment and its signature, in lines (0: none, or all of it) */

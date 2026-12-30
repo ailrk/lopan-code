@@ -10,6 +10,7 @@ newtype Atom = u32
 type FDef ('r : region)
 FDef.kind : String8 'r
 FDef.name : String8 'r
+FDef.holder : String8 'r
 FDef.line0 : Line option
 FDef.line1 : Line option
 FDef.name_line : Line option
@@ -26,6 +27,7 @@ type PNode ('r : region)
 PNode.id : String8 'r
 PNode.kind : String8 'r
 PNode.name : String8 'r
+PNode.holder : String8 'r
 PNode.hash : String8 'r
 PNode.parent : PlaceAt option
 PNode.line0 : Line

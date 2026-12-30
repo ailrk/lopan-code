@@ -715,6 +715,7 @@ internal void place_defs(Assembly *a) {
         n->private = d.private;
         n->seq = d.seq;
         n->member = d.member;
+        n->holder = d.holder;
         n->entry = d.entry;
         n->name_line = d.name_line;
         if (!d.anon && d.name.size) {
@@ -965,7 +966,7 @@ typedef struct {
 
 /* a line's fields, as they are (escapes not undone) */
 typedef struct {
-    String8 v[8];
+    String8 v[9];
     u32 count;
 } Fields;
 
@@ -1031,7 +1032,7 @@ internal u32 line_read(String8 field) {
 }
 #undef CBELT_UNSAFE
 
-/* d KIND LINE0 LINE1 NAME [FLAGS [NAME_LINE NAME_COL]] */
+/* d KIND LINE0 LINE1 NAME [FLAGS [NAME_LINE NAME_COL [HOLDER]]] */
 internal void answer_def(AnswerFile *a, Fields *fld) {
     if (a->def_count == a->defs.count)
         return;
@@ -1059,6 +1060,8 @@ internal void answer_def(AnswerFile *a, Fields *fld) {
         d->name_line = line_read(fld->v[6]);
         d->name_col = (u32)Str8ToU64(fld->v[7], 10);
     }
+    if (fld->count >= 9)
+        d->holder = interned(a->p, field(a->tmp, fld->v[8]));
 }
 
 /* a LINE NAME */

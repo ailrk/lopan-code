@@ -1080,6 +1080,15 @@ internal b32 marks(Ranges *ranges, Def *d) {
     return b_false;
 }
 
+/* the same, when the mark can stand on the definition's name as well */
+internal b32 marks_name(Ranges *ranges, Def *d) {
+    if (d->name_byte == NOWHERE) {
+        return b_false;
+    }
+    Def name = { .byte0 = d->name_byte, .byte1 = d->name_byte + (u32)d->name.size };
+    return marks(ranges, &name);
+}
+
 /* one definition per syntax node, in order, without the skipped, marked as their captures say */
 internal void settle_defs(Scan *s) {
     Defs *defs = &s->defs;
@@ -1097,10 +1106,10 @@ internal void settle_defs(Scan *s) {
         if (marks(&s->privates, d)) {
             d->private = b_true;
         }
-        if (marks(&s->members, d)) {
+        if (marks(&s->members, d) || marks_name(&s->members, d)) {
             d->member = b_true;
         }
-        if (marks(&s->entries, d)) {
+        if (marks(&s->entries, d) || marks_name(&s->entries, d)) {
             d->entry = b_true;
         }
         if (marks(&s->opens, d)) {

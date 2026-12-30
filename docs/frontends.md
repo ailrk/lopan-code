@@ -189,8 +189,8 @@ language either; each language is two files in the language directory.
 | `@public` | the definition at (or inside) this node is seen from other files: `export`, `pub`. A file that marks any keeps its other top-level definitions private |
 | `@public.name` | a name the file exports (an export list, `provide`); the same rule |
 | `@module.name` | the module or package this file says it is: the `m` record |
-| `@member` | the definition at exactly this node is a member of something (a method): what `x.name` can mean |
-| `@entry` | the definition at exactly this node is called from outside the code, or may be: by the language itself (`__init__` in Python), at the program's start (`constructor` in C), by a library (a method of a class made from another), by a test runner. The definition gets the `e` flag |
+| `@member` | the definition at exactly this node, or with exactly this name, is a member of something (a method): what `x.name` can mean |
+| `@entry` | the definition at exactly this node, or with exactly this name, is called from outside the code, or may be: by the language itself (`__init__` in Python), at the program's start (`constructor` in C), by a library (a method of a class made from another), by a test runner. The definition gets the `e` flag |
 | `@open` | the definition at exactly this node runs on to the line before the next definition: a label and the code under it, a lemma and its proof |
 | `@skip` | the definition at exactly this node is not one (a forward declaration); a mention at this node is not one either (a call of the core library's `map`) |
 | `@alias` | another name for the definition around this node |

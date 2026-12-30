@@ -30,12 +30,14 @@
 (preproc_function_def name: (identifier) @name) @def.macro
 
 ; variables outside functions
-(translation_unit (declaration declarator: (identifier) @name) @def.var)
-(translation_unit (declaration declarator: (init_declarator declarator: (identifier) @name)) @def.var)
-(translation_unit (declaration declarator: (init_declarator declarator: (pointer_declarator declarator: (identifier) @name))) @def.var)
-(translation_unit (declaration declarator: (init_declarator declarator: (array_declarator declarator: (identifier) @name))) @def.var)
-(translation_unit (declaration declarator: (pointer_declarator declarator: (identifier) @name)) @def.var)
-(translation_unit (declaration declarator: (array_declarator declarator: (identifier) @name)) @def.var)
+(translation_unit (declaration declarator: [
+  (identifier) @name
+  (pointer_declarator declarator: (identifier) @name)
+  (array_declarator declarator: (identifier) @name)
+  (init_declarator declarator: [
+    (identifier) @name
+    (pointer_declarator declarator: (identifier) @name)
+    (array_declarator declarator: (identifier) @name)])]) @def.var)
 
 ; `extern int x;` declares, it does not define
 (declaration (storage_class_specifier) @_s (#eq? @_s "extern")) @skip
@@ -60,16 +62,17 @@
 ; ---- mentions ----
 
 ; a prototype: the header says the function exists; it does not use it
-(declaration declarator: (function_declarator declarator: (identifier) @ref.declare))
 ; and so does a name declared at the top of a file with nothing given to it (extern int x; CmdFn Cmd_Init, Cmd_Add;)
-(declaration declarator: (identifier) @ref.declare)
+(declaration declarator: [
+  (identifier) @ref.declare
+  (function_declarator declarator: (identifier) @ref.declare)
+  (pointer_declarator declarator: (function_declarator declarator: (identifier) @ref.declare))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @ref.declare)))
+  (reference_declarator (function_declarator declarator: (identifier) @ref.declare))])
 ; a type only named here, its body elsewhere (typedef struct PackFile PackFile;)
 (type_definition type: (struct_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
 (type_definition type: (union_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
 (type_definition type: (enum_specifier name: (type_identifier) @ref.declare !body) declarator: (type_identifier) @ref.declare)
-(declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @ref.declare)))
-(declaration declarator: (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @ref.declare))))
-(declaration declarator: (reference_declarator (function_declarator declarator: (identifier) @ref.declare)))
 (call_expression function: (identifier) @ref.call)
 (type_identifier) @ref.use
 (identifier) @ref.use
@@ -79,16 +82,20 @@
 
 ; ---- names that stay inside a function ----
 
-(parameter_declaration declarator: (identifier) @local)
-(parameter_declaration declarator: (pointer_declarator declarator: (identifier) @local))
-(parameter_declaration declarator: (pointer_declarator (pointer_declarator declarator: (identifier) @local)))
-(parameter_declaration declarator: (array_declarator declarator: (identifier) @local))
-(compound_statement (declaration declarator: (identifier) @local))
-(compound_statement (declaration declarator: (init_declarator declarator: (identifier) @local)))
-(compound_statement (declaration declarator: (init_declarator declarator: (pointer_declarator declarator: (identifier) @local))))
-(compound_statement (declaration declarator: (init_declarator declarator: (array_declarator declarator: (identifier) @local))))
-(compound_statement (declaration declarator: (pointer_declarator declarator: (identifier) @local)))
-(compound_statement (declaration declarator: (array_declarator declarator: (identifier) @local)))
+(parameter_declaration declarator: [
+  (identifier) @local
+  (pointer_declarator declarator: (identifier) @local)
+  (pointer_declarator (pointer_declarator declarator: (identifier) @local))
+  (reference_declarator (identifier) @local)
+  (array_declarator declarator: (identifier) @local)])
+(compound_statement (declaration declarator: [
+  (identifier) @local
+  (pointer_declarator declarator: (identifier) @local)
+  (array_declarator declarator: (identifier) @local)
+  (init_declarator declarator: [
+    (identifier) @local
+    (pointer_declarator declarator: (identifier) @local)
+    (array_declarator declarator: (identifier) @local)])]))
 (for_statement initializer: (declaration declarator: (init_declarator declarator: (identifier) @local)))
 (preproc_params (identifier) @local)
 
@@ -144,62 +151,44 @@
 (class_specifier name: (type_identifier) @name body: (_)) @def.class
 ; (a namespace is not a place of its own: what is in it belongs to the file)
 ; Functions. What one gives back stands around its name: `T f()` is a function_declarator, `T *f()` and `T &f()` have one more
-; around it, `T **f()` and `T *&f()` two. So each kind of name is looked for in three places. (Not at any depth: a parameter can
-; be a function, too.) Each kind costs lopan-ts some milliseconds at its start, so they are few.
+; around it, `T **f()` and `T *&f()` two. So the name is looked for in three places. (Not at any depth: a parameter can be a
+; function, too.) Every pattern here costs lopan-ts 10 to 30 ms at its start, however little it catches: so one takes as many kinds
+; of names as it can, and what a name tells is marked on the name.
 ; @entry: called by the language itself. `a + b` names no function, and who uses an operator can't be seen
+(field_declaration_list [
+  (function_definition declarator: [
+    (function_declarator declarator: (operator_name) @name @entry)
+    (_ (function_declarator declarator: (operator_name) @name @entry))
+    (_ (_ (function_declarator declarator: (operator_name) @name @entry)))]) @def.method
+  (template_declaration (function_definition declarator: [
+    (function_declarator declarator: (operator_name) @name @entry)
+    (_ (function_declarator declarator: (operator_name) @name @entry))
+    (_ (_ (function_declarator declarator: (operator_name) @name @entry)))]) @def.method)])
 (function_definition declarator: [
-  (function_declarator declarator: (field_identifier) @name)
-  (_ (function_declarator declarator: (field_identifier) @name))
-  (_ (_ (function_declarator declarator: (field_identifier) @name)))]) @def.method
+  (function_declarator declarator: [(field_identifier) @name (destructor_name) @name @entry])
+  (_ (function_declarator declarator: [(field_identifier) @name (destructor_name) @name @entry]))
+  (_ (_ (function_declarator declarator: [(field_identifier) @name (destructor_name) @name @entry])))]) @def.method
+; f, operator+, f<int>, and outside their class A::f, A::B::f, A::B::C::f
 (function_definition declarator: [
-  (function_declarator declarator: [(identifier) @name (template_function name: (identifier) @name)])
-  (_ (function_declarator declarator: [(identifier) @name (template_function name: (identifier) @name)]))
-  (_ (_ (function_declarator declarator: [(identifier) @name (template_function name: (identifier) @name)])))]) @def.fn
+  (function_declarator declarator: [(identifier) @name (operator_name) @name @entry (template_function name: (identifier) @name)
+    (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+      (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+        (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])])
+  (_ (function_declarator declarator: [(identifier) @name (operator_name) @name @entry (template_function name: (identifier) @name)
+    (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+      (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+        (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])]))
+  (_ (_ (function_declarator declarator: [(identifier) @name (operator_name) @name @entry (template_function name: (identifier) @name)
+    (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+      (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry
+        (qualified_identifier name: [(identifier) @name @member (operator_name) @name @member @entry (destructor_name) @name @member @entry])])])])))]) @def.fn
 ; ... and the rare ones: `T ***f()`, `T (*f())(int)`, `T (&f())[3]`
 (function_definition declarator: [
   (pointer_declarator (_ (_ (function_declarator declarator: [(identifier) (field_identifier)] @name))))
   (_ declarator: (parenthesized_declarator (_ (function_declarator declarator: [(identifier) (field_identifier)] @name))))]) @def.fn
-(function_definition declarator: (function_declarator declarator: (destructor_name) @name)) @def.method @entry
-(field_declaration_list [
-  (function_definition declarator: [
-    (function_declarator declarator: (operator_name) @name)
-    (_ (function_declarator declarator: (operator_name) @name))
-    (_ (_ (function_declarator declarator: (operator_name) @name)))]) @def.method @entry
-  (template_declaration (function_definition declarator: [
-    (function_declarator declarator: (operator_name) @name)
-    (_ (function_declarator declarator: (operator_name) @name))
-    (_ (_ (function_declarator declarator: (operator_name) @name)))]) @def.method @entry)])
-(function_definition declarator: [
-  (function_declarator declarator: (operator_name) @name)
-  (_ (function_declarator declarator: (operator_name) @name))
-  (_ (_ (function_declarator declarator: (operator_name) @name)))]) @def.fn @entry
-; outside their class: A::f, A::B::f, A::B::C::f
-(function_definition declarator: [
-  (function_declarator declarator: (qualified_identifier name: [(identifier) @name
-    (qualified_identifier name: [(identifier) @name
-      (qualified_identifier name: (identifier) @name)])]))
-  (_ (function_declarator declarator: (qualified_identifier name: [(identifier) @name
-    (qualified_identifier name: [(identifier) @name
-      (qualified_identifier name: (identifier) @name)])])))
-  (_ (_ (function_declarator declarator: (qualified_identifier name: [(identifier) @name
-    (qualified_identifier name: [(identifier) @name
-      (qualified_identifier name: (identifier) @name)])]))))]) @def.fn @member
-(function_definition declarator: [
-  (function_declarator declarator: (qualified_identifier name: [(operator_name) @name
-    (qualified_identifier name: [(operator_name) @name
-      (qualified_identifier name: (operator_name) @name)])]))
-  (_ (function_declarator declarator: (qualified_identifier name: [(operator_name) @name
-    (qualified_identifier name: [(operator_name) @name
-      (qualified_identifier name: (operator_name) @name)])])))
-  (_ (_ (function_declarator declarator: (qualified_identifier name: [(operator_name) @name
-    (qualified_identifier name: [(operator_name) @name
-      (qualified_identifier name: (operator_name) @name)])]))))]) @def.fn @member @entry
-(function_definition declarator: (function_declarator declarator: (qualified_identifier name: [(destructor_name) @name
-    (qualified_identifier name: [(destructor_name) @name
-      (qualified_identifier name: (destructor_name) @name)])]))) @def.fn @member @entry
 ; operator bool(): its type is its name, and it has no function_declarator
-(field_declaration_list (function_definition declarator: (operator_cast) @name) @def.method @entry)
-(function_definition declarator: (qualified_identifier name: (operator_cast) @name)) @def.fn @member @entry
+(field_declaration_list (function_definition declarator: (operator_cast) @name @entry) @def.method)
+(function_definition declarator: (qualified_identifier name: (operator_cast) @name @member @entry)) @def.fn
 
 (template_declaration (function_definition)) @doc
 (alias_declaration name: (type_identifier) @name) @def.type
@@ -212,7 +201,6 @@
 (preproc_include path: (system_lib_string) @import.text)
 
 (optional_parameter_declaration declarator: (identifier) @local)
-(parameter_declaration declarator: (reference_declarator (identifier) @local))
 (lambda_expression) @scope
 
 (raw_string_literal) @paint.string

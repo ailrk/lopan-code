@@ -932,6 +932,40 @@ check "frontends: none stays at open, one from a change in its language, none af
 # on purpose (Kotlin's); in a sanitizer build its files would be shown as text
 export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=0"
 
+# C++: a function has a box of its own whatever it gives back, whatever its name is, and wherever it is written
+mkdir -p "$t/shapes"
+cat > "$t/shapes/s.cc" <<'X'
+int f_ptr3_no();
+int ***f_ptr3() { return 0; }
+int *&f_ptr_ref() { static int *x; return x; }
+int (*f_gives_fn())(int) { return 0; }
+int takes(int cb(int)) { return cb(1); }
+struct A {
+    int *m_ptr() { return 0; }
+    A &m_ref() { return *this; }
+    static A **m_ptr2() { return 0; }
+    A &operator=(A const &o) { return *this; }
+    A *operator->() { return this; }
+    operator bool() const { return true; }
+    template <class T> T &operator<<(T &t) { return t; }
+    template <class T> T *m_tmpl(T *t) { return t; }
+};
+int *B::q_ptr() { return 0; }
+int &B::q_ref() { static int x; return x; }
+B::~B() {}
+B &B::operator+=(int) { return *this; }
+B::operator char *() { return 0; }
+int B::In::deep() { return 0; }
+int *N::B::In::deeper() { return 0; }
+template <class T> T *C<T>::get() { return 0; }
+bool operator==(B const &a, B const &b) { return true; }
+template <> int *g<int>(int *t) { return t; }
+X
+"$code" scan "$t/shapes" > "$t/shapes.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "n" && $4 ~ /^(fn|method)$/ { print $6 "-" $7 " " $8 }' "$t/shapes.idx" | sort -n | tr '\n' ',')
+want='2-2 f_ptr3,3-3 f_ptr_ref,4-4 f_gives_fn,5-5 takes,7-7 m_ptr,8-8 m_ref,9-9 m_ptr2,10-10 operator=,11-11 operator->,12-12 operator bool() const,13-13 operator<<,14-14 m_tmpl,16-16 q_ptr,17-17 q_ref,18-18 ~B,19-19 operator+=,20-20 operator char *(),21-21 deep,22-22 deeper,23-23 get,24-24 operator==,25-25 g,'
+check "C++: every function has a box: pointers, references, operators, templates, outside its class (got: $got)" '[ "$got" = "$want" ]'
+
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))
 

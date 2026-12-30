@@ -1106,6 +1106,12 @@ X
 got=$(awk -F'\t' '$1 == "r" && ($6 == "None" || $6 == "Fast") && $2 == "use" { sub(/.*#/, "", $3); print $3 " " $7 }' "$t/cenum.idx" | sort | tr '\n' ',')
 check "C++: E::None leads to E, whoever else has a None (got: $got)" '[ "$got" = "Some.none a.hh#Mode,u_a a.hh#Mode,u_b c.cc#Mine," ]'
 got=$(awk -F'\t' '$1 == "r" && $2 != "def" && ($6 == "two" || $6 == "all" || $6 == "T") { sub(/.*#/, "", $3); sub(/.*#/, "", $7); print $3 " " $6 " " $7 }' "$t/cenum.idx" | sort | tr '\n' ',')
+printf 'class Pool {\npublic:\n    struct Conf { int n; };\n    template <class T> struct List { T a; };\n};\n' > "$t/cenum/pool.hh"
+printf 'struct Other2 { struct Conf { int n; }; };\n' > "$t/cenum/pool2.hh"
+printf '#include "pool.hh"\nint u_h(const Pool::Conf &c) { return c.n; }\nPool::List<int> u_i() { return {}; }\n' > "$t/cenum/d.cc"
+"$code" scan "$t/cenum" > "$t/cenum2.idx" 2>/dev/null
+conf=$(awk -F'\t' '$1 == "r" && $2 != "def" && ($6 == "Conf" || $6 == "List") { sub(/.*#/, "", $3); print $3 " " $7 }' "$t/cenum2.idx" | sort | tr '\n' ',')
+check "C++: X::Type leads to the type in the class X (got: $conf)" '[ "$conf" = "u_h pool.hh#Pool.Conf,u_i pool.hh#Pool.List," ]'
 check "C++: T, a parameter of the template, is no type of the project, and T::two no function of it (got: $got)" '[ "$got" = "u_e T T,u_e two two," ]'
 
 # a template right above another function is no comment of it

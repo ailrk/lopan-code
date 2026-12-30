@@ -99,8 +99,9 @@
         (qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
           name: [(identifier) @ref.call.scoped (template_function name: (identifier) @ref.call.scoped)
             (dependent_name (template_function name: (identifier) @ref.call.scoped))])])])])])
-; X::f only spoken of: &X::f, X::Red
-(qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)] name: (identifier) @ref.use.scoped)
+; X::f only spoken of: &X::f, X::Red; and X::Type
+(qualified_identifier scope: [(namespace_identifier) @object (template_type name: (type_identifier) @object)]
+  name: [(identifier) @ref.use.scoped (type_identifier) @ref.use.scoped (template_type name: (type_identifier) @ref.use.scoped)])
 ; the language's own library: std::max is no max of the project
 (qualified_identifier scope: (namespace_identifier) @_n name: [
   (identifier) @skip (type_identifier) @skip (template_function name: (identifier) @skip) (template_type name: (type_identifier) @skip)

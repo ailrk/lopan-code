@@ -497,7 +497,8 @@ typedef struct {
     PRef *r;
     String8 name, qual, type;
     NameAt first, end;
-    b32 typed;      /* Name.member, Name written like a type or a module; Name::x, and some Name holds an x */
+    b32 typed; /* Name.member, Name written like a type or a module; Name::x, and some Name holds an x */
+    b32 not_inside; /* X::name, no X holds it, and something at the top of a file is called so: no other class's member is meant */
     u32 candidates; /* how many definitions it could mean by name alone (2: two or more) */
 } Mention;
 
@@ -807,9 +808,21 @@ internal b32 held(Matcher *m, Mention *mn, NameAt q) {
     return !mn->typed || held_by(&m->p->files[m->names.v[q].file], m->names.v[q].node, mn->qual);
 }
 
-/* `::name`, with nothing before it: no member of anything is meant */
+/* is the mention inside this definition of its file? */
+internal b32 inside(PFile *f, PRef *r, PlaceAt node) {
+    for (PlaceAt up = r->node; up != NONE; up = f->nodes[up].parent) {
+        if (up == node)
+            return b_true;
+    }
+    return b_false;
+}
+
+/* `::name`, with nothing before it: no member of anything is meant. X::name: not what stands in a class that isn't X, if there is
+ * anything else */
 internal b32 barred(Matcher *m, Mention *mn, NameAt q) {
-    return mn->r->scoped && !mn->qual.size && m->names.v[q].member;
+    if (!mn->r->scoped || !m->names.v[q].member)
+        return b_false;
+    return !mn->qual.size || (mn->not_inside && !topmost(m, q));
 }
 
 /* X::name, and the project has an X with that name in it: that is meant, and no other. (A function written outside its class, as
@@ -826,6 +839,18 @@ internal b32 has_holder(Matcher *m, Matching *mt, Mention *mn) {
 /* X::name, and X has it: nothing hides it */
 internal b32 by_whole_name(Mention *mn) {
     return mn->r->scoped && mn->typed;
+}
+
+/* is anything at the top of a file called so, that this file may see and the mention isn't in? */
+internal b32 has_topmost(Matcher *m, Matching *mt, Mention *mn) {
+    for (u32 q = mn->first; q < mn->end; q++) {
+        GName *g = &m->names.v[q];
+        b32 here = g->file == mt->i;
+        b32 seen = here ? !inside(mt->f, mn->r, g->node) : !g->private || m->unit_seen.v[g->file] == mt->i + 1;
+        if (seen && same_space(m, mt, q) && topmost(m, q))
+            return b_true;
+    }
+    return b_false;
 }
 
 /* from another file: what is outermost in it, or a member when the name is written after a dot */
@@ -898,15 +923,6 @@ typedef enum {
     Found_It,
     Found_Self, /* the definition the mention is in: says nothing */
 } Found;
-
-/* is the mention inside this definition of its file? */
-internal b32 inside(PFile *f, PRef *r, PlaceAt node) {
-    for (PlaceAt up = r->node; up != NONE; up = f->nodes[up].parent) {
-        if (up == node)
-            return b_true;
-    }
-    return b_false;
-}
 
 /* 1. this file: the nearest scope around the mention that defines the name */
 internal Found in_this_file(Matcher *m, Matching *mt, Mention *mn, Match *out) {
@@ -1200,6 +1216,7 @@ internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
         }
     }
     mn.typed = r->member ? mn.qual.size && mn.qual.str[0] >= 'A' && mn.qual.str[0] <= 'Z' : has_holder(m, mt, &mn);
+    mn.not_inside = r->scoped && mn.qual.size && !mn.typed && has_topmost(m, mt, &mn);
     mn.candidates = count_candidates(m, mt, &mn);
 
     Match match = { NONE, NONE, b_false, b_false };

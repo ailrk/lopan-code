@@ -1014,7 +1014,12 @@ struct Sub : Base {
     int max(int a) { return std::max(a, 1); }
     int again(int n) { return n ? Sub::again(n - 1) : 0; }
     int find(int n) { return std::ranges::find(n); }
+    int put() { return 0; }
+    int put(int n) { return Lib::put(n); }
+    int all() { return Lib::put(1) + Heir::only(); }
+    int only() { return 0; }
 };
+int put(int n) { return n; }
 template <class T> int turn(int n) { return n ? turn<T>(n - 1) : 0; }
 int u_std() { return std::max(1, 2); }
 int u_own() { return max(1, 2); }
@@ -1023,7 +1028,7 @@ int u_near() { return Lib::go(); }
 X
 "$code" scan "$t/cscope" > "$t/cscope.idx" 2>/dev/null
 got=$(awk -F'\t' '$1 == "e" && $2 == "call" { sub(/.*#/, "", $3); sub(/.*#/, "", $4); print $3 " " $4 }' "$t/cscope.idx" | sort | tr '\n' ',')
-want='Sub.shut shut,Sub.up Base.up,u_far Far.go,u_near go,u_own max,'
+want='Sub.all Sub.only,Sub.all put,Sub.put put,Sub.shut shut,Sub.up Base.up,u_far Far.go,u_near go,u_own max,'
 check "C++: X::f() leads to X's f, ::f() to no member, std::f() nowhere (got: $got)" '[ "$got" = "$want" ]'
 got=$(awk -F'\t' '$1 == "a" && $3 == "itself" { sub(/.*#/, "", $2); print $2 }' "$t/cscope.idx" | sort | tr '\n' ',')
 check "C++: only what calls itself is said to (got: $got)" '[ "$got" = "Sub.again,turn," ]'

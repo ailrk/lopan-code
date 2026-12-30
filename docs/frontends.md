@@ -171,7 +171,8 @@ thirty languages leaves no program waiting.
   that name, in this file or another, that is meant and nothing else. If
   nothing does, the name is matched like a plain one, except that the
   function the mention is in isn't meant: `N::find()` inside `find` is
-  another `find`. `::name` is never a member.
+  another `find`, and what stands inside a class that isn't X gives way to
+  what stands at the top of a file. `::name` is never a member.
 - **Imports.** `./x` and `../x` are looked up from the importing file's
   directory. Anything else is tried there first, then as the end of any
   file's path. A target without an extension also matches `x.<any>` and

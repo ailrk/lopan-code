@@ -103,13 +103,14 @@ name_node : Matcher 'r 'x 't ptr -> NameAt -> PNode 'r ptr 'r
 outermost : Matcher 'r 'x 't ptr -> NameAt -> b32
 topmost : Matcher 'r 'x 't ptr -> NameAt -> b32
 held : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
+inside : PFile 'r ptr -> PRef ptr -> PlaceAt -> b32
 barred : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
 has_holder : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> b32
 by_whole_name : Mention 'r ptr -> b32
+has_topmost : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> b32
 seen_from_outside : Matcher 'r 'x 't ptr -> Mention 'r ptr -> NameAt -> b32
 count_candidates : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> u32
 match_through_import : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> b32
-inside : PFile 'r ptr -> PRef ptr -> PlaceAt -> b32
 in_this_file : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> Found
 in_imports : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> Match ptr -> b32
 shared_depth : String8 'a -> String8 'b -> u32

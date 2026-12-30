@@ -20,7 +20,7 @@ tree-sitter. How to teach it another: [docs/frontends.md](docs/frontends.md).
 ## Building
 
 With [nix](https://nixos.org/): `nix build`, or `nix develop` and then `just build`. Without it you need a C compiler, `just`, tree-sitter,
-pkg-config and git. `just test` runs the tests.
+pkg-config and git. `just test` runs the tests; `nix build` runs none, `nix flake check` does.
 
 `third_party/lopan/` is what lopan and lopan-code have in common. It is a copy: [how it is kept](third_party/lopan/README.md).
 Where the code names `docs/remote.md`, `format.md`, `layers.md` or `edit.md`, those are [lopan's](https://github.com/ailrk/lopan/tree/master/docs).

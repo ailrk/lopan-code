@@ -41,6 +41,7 @@ typedef struct {
     String8 holder; /* whose it is, where it is written outside of that: X of `int X::f() {}` */
     u32 line0, line1, name_line, name_col;
     b32 anon, private, seq, member, entry; /* entry: something outside the code calls it */
+    b32 apart;                             /* no further clause of the one above, though it has the same name */
 } FDef;
 typedef struct {
     u32 line;

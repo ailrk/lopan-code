@@ -35,7 +35,8 @@ typedef enum {
                        of something keeps the rest of its top-level definitions to itself */
     Cap_Member,  /* @member      the definition at this node is a member of something (a method) */
     Cap_Entry, /* @entry       the definition at this node is called from outside the code (at the start, by a test runner) */
-    Cap_Skip, /* @skip        the definition at this node is not one after all; nor is a mention there one */
+    Cap_Skip,  /* @skip        the definition at this node is not one after all; nor is a mention there one */
+    Cap_Outer, /* @outer       the definition right in this node begins where the node does: template <class T> */
     Cap_Open, /* @open        the definition at this node runs on to the next definition (a label, a lemma and its proof) */
     Cap_Alias,     /* @alias       another name for the definition around it */
     Cap_Ref,       /* @ref.TYPE    a mention of a name */
@@ -63,6 +64,7 @@ typedef struct {
     String8 kind, name;
     String8 holder; /* what it is a member of, where it is written outside of that: X of `int X::f() {}` */
     b32 anon, private, skip, seq, member, open, entry;
+    b32 apart; /* begins with what is around it (@outer): no further clause of the one above */
 } Def;
 
 typedef struct {
@@ -319,6 +321,8 @@ internal Lang load_lang(Arena *arena, String8 name) {
             c->kind = Cap_Entry;
         else if (Str8Match(head, Str8Lit("skip")))
             c->kind = Cap_Skip;
+        else if (Str8Match(head, Str8Lit("outer")))
+            c->kind = Cap_Outer;
         else if (Str8Match(head, Str8Lit("open")))
             c->kind = Cap_Open;
         else if (Str8Match(head, Str8Lit("alias")))
@@ -773,6 +777,7 @@ typedef struct {
     Ranges members;        /* definitions that belong to a type (a.name finds them) */
     Ranges entries;        /* definitions that something outside the code calls */
     Ranges opens;          /* definitions that run on to the next one (a section, a label) */
+    Ranges outers;         /* what a definition right in them begins with */
     LineRanges qualified;  /* lines whose imports are used as module.name */
     LineRanges docs;       /* comments, which belong to the definition below them */
     Names modules;         /* the modules the file declares itself to be */
@@ -960,6 +965,10 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
             range_add(arena, &s->opens, b0, b1);
             break;
 
+        case Cap_Outer:
+            range_add(arena, &s->outers, b0, b1);
+            break;
+
         case Cap_Scope:
             range_add(arena, &s->scopes, b0, b1);
             break;
@@ -1128,6 +1137,19 @@ internal b32 marked_private(PrivateMarks *marks, Def *d) {
     return b_false;
 }
 
+/* the line a definition begins on, with what is written around it (template <class T>) */
+internal u32 first_line(Scan *s, Def *d) {
+    u32 line = d->line0;
+    for (TSNode up = ts_node_parent(d->node); s->outers.count && !ts_node_is_null(up); up = ts_node_parent(up)) {
+        Def around = { .byte0 = ts_node_start_byte(up), .byte1 = ts_node_end_byte(up) };
+        if (!marks(&s->outers, &around)) {
+            break;
+        }
+        line = ts_node_start_point(up).row + 1;
+    }
+    return line;
+}
+
 /* one definition per syntax node, in order, without the skipped, marked as their captures say */
 internal void settle_defs(Scan *s) {
     Defs *defs = &s->defs;
@@ -1154,6 +1176,9 @@ internal void settle_defs(Scan *s) {
         if (marks(&s->opens, d)) {
             d->open = b_true;
         }
+        u32 line0 = first_line(s, d);
+        d->apart = line0 != d->line0;
+        d->line0 = line0;
         defs->v[kept++] = *d;
     }
     defs->count = kept;
@@ -1476,8 +1501,8 @@ internal void write_defs(Scan *s, String8 path) {
         put_field(d->kind);
         printf("\t%u\t%u\t", d->line0, d->line1);
         put_field(d->name);
-        printf("\t%s%s%s%s%s", d->anon ? "a" : "", d->private ? "p" : "", d->seq ? "s" : "", d->member ? "m" : "",
-               d->entry ? "e" : "");
+        printf("\t%s%s%s%s%s%s", d->anon ? "a" : "", d->private ? "p" : "", d->seq ? "s" : "", d->member ? "m" : "",
+               d->entry ? "e" : "", d->apart ? "o" : "");
         if (d->name_line) {
             printf("\t%u\t%u", d->name_line, d->name_col);
         }

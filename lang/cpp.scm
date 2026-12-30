@@ -253,6 +253,7 @@
 (alias_declaration name: (type_identifier) @name) @def.type
 (field_declaration_list (function_definition) @member)
 (field_declaration_list (template_declaration (function_definition) @member))
+(template_declaration) @outer
 
 (namespace_identifier) @ref.use
 

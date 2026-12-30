@@ -11,6 +11,8 @@
   function could look unused. `E::None` leads to the enum E, not to another one with a `None`; the parameter T of a template, and `T::f`, to
   nothing of the project. `X::Type` leads to the type in the class X.
 - C++: a template function right above another one, with no empty line between, has a box of its own. It was in the box of the one below.
+- C++: `template <class T>` on a line of its own is in the box of what it stands above, and so is a comment above it. Removing the function
+  left the line behind.
 - C++: a header named `.h` is read as C++ if its own text is C++. All were read as C, and a class in one was in pieces.
 - C++: a `static` function of a class is seen from other files. It was taken for private to its own, as a `static` function of C is.
 - C++: a function written outside its class (`int X::f() {}`) is known to be X's. `X::f()` leads to it and not to another class's `f`, and

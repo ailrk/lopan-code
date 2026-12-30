@@ -76,7 +76,8 @@ the name starts.
   one step of its parent, which is then drawn top to bottom in source
   order; `m` it is a member of something (a method); `e` something outside
   the code may call it (the language, a library, a test runner), so that nothing
-  names it doesn't mean that it is unused. `line` and `col` are where the
+  names it doesn't mean that it is unused; `o` it is one of its own, and not
+  a further clause of the one right above that has the same name. `line` and `col` are where the
   name is written. `holder` is whose it is, for one that is written outside
   of that: `X` for `int X::f() {}`. `X::f` leads to it, and a plain name in
   it means what X has before anything outside of X.
@@ -224,6 +225,7 @@ language either; each language is two files in the language directory.
 | `@member` | the definition at exactly this node, or with exactly this name, is a member of something (a method): what `x.name` can mean |
 | `@entry` | the definition at exactly this node, or with exactly this name, is called from outside the code, or may be: by the language itself (`__init__` in Python), at the program's start (`constructor` in C), by a library (a method of a class made from another), by a test runner. The definition gets the `e` flag |
 | `@open` | the definition at exactly this node runs on to the line before the next definition: a label and the code under it, a lemma and its proof |
+| `@outer` | the definition right in this node begins on the line where the node does (`template <class T>` above a function) |
 | `@skip` | the definition at exactly this node is not one (a forward declaration); a mention at this node is not one either (a call of the core library's `map`) |
 | `@alias` | another name for the definition around this node |
 | `@ref.TYPE` | a mention; the node's text is the name |

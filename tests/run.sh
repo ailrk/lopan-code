@@ -1179,6 +1179,16 @@ printf 'template <class T> int one(T t) {\n    return 1;\n}\ntemplate <class T> 
 got=$(awk -F'\t' '$1 == "n" && $4 == "fn" { sub(/.*#/, "", $2); print $2 " " $6 "-" $7 }' "$t/cabove.idx" | sort | tr '\n' ',')
 check "C++: templates one right under the other each have a box (got: $got)" '[ "$got" = "one 1-3,three 7-9,two 4-6," ]'
 
+# template <class T> on a line of its own belongs to what it stands above, and goes with it
+tl=$t/tline
+mkdir -p "$tl"
+printf '// about one\ntemplate <class T>\nint one(T t) {\n    return 1;\n}\n\ntemplate <>\nint one<int>(int t) {\n    return 2;\n}\ntemplate <class T>\nstruct Box {\n    template <class U>\n    int get(U u) { return 1; }\n    int n;\n};\n' > "$tl/a.cc"
+"$code" scan "$tl" > "$t/tline.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "n" && ($4 == "fn" || $4 == "struct") { sub(/.*#/, "", $2); print $2 " " $6 "-" $7 }' "$t/tline.idx" | sort | tr '\n' ',')
+check "C++: the template line is in the box (got: $got)" '[ "$got" = "Box 11-16,Box.get 13-14,one 1-5,one~2 7-10," ]'
+edit "$tl" remove 'a.cc#one~2' > "$t/tl1"
+check "C++: a function that is removed takes its template line along" '[ "$(grep -c "^template" "$tl/a.cc")" = 2 ] && ! grep -q "one<int>" "$tl/a.cc"'
+
 # a .h is C++ if its own text says so, and C if not: also one that speaks to both, and Objective-C
 mkdir -p "$t/ch"
 hdr() { printf '%b' "$2" > "$t/ch/$1.h"; }

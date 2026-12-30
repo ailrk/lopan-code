@@ -691,8 +691,8 @@ internal void place_defs(Assembly *a) {
 
         /* another clause of the node before */
         PNode *pn = prev != NONE ? &nodes.v[prev] : 0;
-        b32 clause = pn && !d.anon && !pn->anon && Str8Match(pn->name, d.name) && Str8Match(pn->kind, d.kind) &&
-                     blank_lines(a->text, a->line_at, pn->line1 + 1, d.line0 - 1);
+        b32 clause = pn && !d.apart && !d.anon && !pn->anon && Str8Match(pn->name, d.name) &&
+                     Str8Match(pn->kind, d.kind) && blank_lines(a->text, a->line_at, pn->line1 + 1, d.line0 - 1);
         if (clause) {
             pn->line1 = d.line1;
             site_add(a, &d, prev);
@@ -1053,6 +1053,8 @@ internal void answer_def(AnswerFile *a, Fields *fld) {
             d->member = b_true;
         if (flags.str[k] == 'e')
             d->entry = b_true;
+        if (flags.str[k] == 'o')
+            d->apart = b_true;
     }
     if (!d->name.size)
         d->anon = b_true;

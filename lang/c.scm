@@ -82,6 +82,22 @@
 (preproc_arg) @scan.use
 
 (preproc_include path: (string_literal) @import.text)
+; <x.h>: the C library's and the system's own names are not of the project, whatever it calls so; nor is a config.h, which
+; configure makes
+((preproc_include path: (system_lib_string) @import.rooted)
+  (#not-any-of? @import.rooted
+    "<assert.h>" "<complex.h>" "<ctype.h>" "<errno.h>" "<fenv.h>" "<float.h>" "<inttypes.h>" "<iso646.h>" "<limits.h>"
+    "<locale.h>" "<math.h>" "<setjmp.h>" "<signal.h>" "<stdalign.h>" "<stdarg.h>" "<stdatomic.h>" "<stdbit.h>" "<stdbool.h>"
+    "<stdckdint.h>" "<stddef.h>" "<stdint.h>" "<stdio.h>" "<stdlib.h>" "<stdnoreturn.h>" "<string.h>" "<tgmath.h>"
+    "<threads.h>" "<time.h>" "<uchar.h>" "<wchar.h>" "<wctype.h>"
+    "<aio.h>" "<cpio.h>" "<dirent.h>" "<dlfcn.h>" "<fcntl.h>" "<fmtmsg.h>" "<fnmatch.h>" "<ftw.h>" "<glob.h>" "<grp.h>"
+    "<iconv.h>" "<langinfo.h>" "<libgen.h>" "<monetary.h>" "<mqueue.h>" "<ndbm.h>" "<netdb.h>" "<nl_types.h>" "<poll.h>"
+    "<pthread.h>" "<pwd.h>" "<regex.h>" "<sched.h>" "<search.h>" "<semaphore.h>" "<spawn.h>" "<strings.h>" "<syslog.h>"
+    "<tar.h>" "<termios.h>" "<ulimit.h>" "<unistd.h>" "<utime.h>" "<utmpx.h>" "<wordexp.h>"
+    "<alloca.h>" "<byteswap.h>" "<elf.h>" "<endian.h>" "<err.h>" "<error.h>" "<execinfo.h>" "<features.h>" "<getopt.h>"
+    "<libintl.h>" "<link.h>" "<malloc.h>" "<memory.h>" "<paths.h>" "<sysexits.h>"
+    "<config.h>")
+  (#not-match? @import.rooted "^<(sys|arpa|netinet)/"))
 
 ; ---- names that stay inside a function ----
 

@@ -153,10 +153,55 @@ internal String8 python_relative(Arena *arena, String8 path, String8 target) {
     return Str8Cat2(arena, up, target);
 }
 
+/* is the file at `path` somewhere in `dir`? (Everything is in the project's own folder, "") */
+internal b32 in_folder(String8 path, String8 dir) {
+    return !dir.size || (path.size > dir.size && path.str[dir.size] == '/' && Str8HasPrefix(path, dir));
+}
+
+/* How clearly #include <a/b.h> in the file at `importer` means a file found from the folder `root` (its path is root/a/b.h):
+ * most if the importer is in that folder too, less if it is in the one that folder stands in (tools/perf/x.c, and
+ * tools/include), least if in neither; and of two folders with the importer in both, the inner one says more. */
+internal usize root_likely(String8 importer, String8 root) {
+    if (in_folder(importer, root))
+        return ((usize)1 << 20) + root.size;
+    String8 above = Str8PathDir(root);
+    return in_folder(importer, above) ? 2 + above.size : 1;
+}
+
+/* the file #include <a/b.h> means, or NONE: also where several fit, and the folders don't say which */
+internal FileAt resolve_rooted(Project *p, GPaths by_base, FileAt file, String8 target) {
+    PFile *f = &p->files[file];
+    String8 key = no_ext(Str8PathBase(target));
+    FileAt best = NONE;
+    usize best_likely = 0;
+    for (usize i = gpath_first(by_base, key); i < by_base.count && Str8Match(by_base.v[i].key, key); i++) {
+        FileAt c = by_base.v[i].file;
+        String8 path = p->files[c].path;
+        b32 other_language = p->files[c].space.size && !Str8Match(p->files[c].space, f->space);
+        b32 fits =
+            Str8Match(path, target) || (path.size > target.size && Str8Match(Str8Suffix(path, target.size), target) &&
+                                        path.str[path.size - target.size - 1] == '/');
+        if (c == file || other_language || !fits)
+            continue;
+        String8 root = Str8Prefix(path, path.size > target.size ? path.size - target.size - 1 : 0);
+        usize likely = root_likely(f->path, root);
+        if (likely == best_likely)
+            best = NONE;
+        if (likely > best_likely) {
+            best = c;
+            best_likely = likely;
+        }
+    }
+    return best;
+}
+
 /* An import, to the file it means: by its path, as most languages write it;
  * else the module a file says it is (defmodule App.U, package app.util),
  * or the module a name is imported from (import app.util.twice). */
-internal FileAt resolve_import(Project *p, Arena *arena, Imported all, FileAt file, String8 target) {
+internal FileAt resolve_import(Project *p, Arena *arena, Imported all, FileAt file, FImp *im) {
+    if (im->rooted)
+        return resolve_rooted(p, all.by_base, file, im->target);
+    String8 target = im->target;
     FileAt at = resolve_path(p, arena, all.by_base, file, target);
     if (at != NONE || !all.mods.count)
         return at;
@@ -282,13 +327,14 @@ ProjImport *Code_Imports(Project *p, Arena *arena, u32 *count) {
         PFile *f = &p->files[i];
         for (u32 k = 0; k < f->imp_count; k++) {
             FImp *im = &f->imps[k];
-            FileAt to = resolve_import(p, arena, all, i, im->target);
+            FileAt to = resolve_import(p, arena, all, i, im);
             if (to == NONE || to == i)
                 continue;
             out.v[n++] = (ProjImport){ .from = Str8Copy(arena, f->path),
                                        .target = Str8Copy(arena, im->target),
                                        .to = Str8Copy(arena, p->files[to].path),
-                                       .line = im->line };
+                                       .line = im->line,
+                                       .rooted = im->rooted };
         }
     }
     *count = n;
@@ -597,7 +643,7 @@ internal void resolve_imports(Matcher *m) {
         m->imp_first.v[i] = n;
         for (u32 k = 0; k < f->imp_count; k++) {
             ArenaTemp t = ScratchGet(&arena, 1);
-            FileAt to = resolve_import(p, t.arena, m->imported, i, f->imps[k].target);
+            FileAt to = resolve_import(p, t.arena, m->imported, i, &f->imps[k]);
             ScratchRelease(t);
             m->imp_passed.v[n] = f->imps[k].passed ? 1 : 0;
             m->imp_list.v[n++] = to == i ? NONE : to;

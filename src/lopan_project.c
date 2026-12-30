@@ -48,8 +48,10 @@ typedef struct {
 typedef struct {
     u32 line;
     String8 target, alias;
-    b32 passed, qualified, text;
-} FImp; /* text: its text is part of this file (#include) */
+    b32 passed, qualified;
+    b32 text;   /* its text is part of this file (#include) */
+    b32 rooted; /* named from a folder that headers are looked for in, not from beside the file (#include <...>) */
+} FImp;
 
 typedef struct {
     String8 id, kind, name, hash;

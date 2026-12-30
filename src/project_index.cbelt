@@ -22,7 +22,10 @@ mod_file : Project 'r ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt opti
 is_python : String8 'a -> b32
 python_likely : Project 'r ptr -> Arena 't ptr -> String8 'a -> String8 'b -> String8 'c -> usize
 python_relative : Arena 't ptr -> String8 'a -> String8 'b -> String8 't
-resolve_import : Project 'r ptr -> Arena 't ptr -> Imported 'a 'b -> FileAt -> String8 'c -> FileAt option
+in_folder : String8 'a -> String8 'b -> b32
+root_likely : String8 'a -> String8 'b -> usize
+resolve_rooted : Project 'r ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt option
+resolve_import : Project 'r ptr -> Arena 't ptr -> Imported 'a 'b -> FileAt -> FImp 'c ptr -> FileAt option
 resolve_path : Project 'r ptr -> Arena 't ptr -> GPaths 'a 'b -> FileAt -> String8 'c -> FileAt option
 type ProjImports ('s : region) ('r : region)
 

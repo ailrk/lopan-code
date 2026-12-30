@@ -94,7 +94,11 @@ the name starts.
   target (`export * from './x'`, a Haskell module that exports `module
   X`); `q` its names are seen only through the alias (`import qualified`,
   `import * as U`); `t` its text becomes part of this file (`#include`,
-  a sourced script), so the two see each other's file-private names.
+  a sourced script), so the two see each other's file-private names; `r`,
+  with `t`: it is written from a folder that headers are looked for in
+  (`#include <a/b.h>`), not from beside the file. It means a file whose
+  path ends so. Of several, the one whose folder the file is in, or beside
+  (`tools/include/` for `tools/perf/x.c`); if that doesn't say which, none.
   `alias` is the name the import has in this file.
 - **`m`** a module path, written like an import target (`app/util` for
   `package app.util`, `App/U` for `defmodule App.U`). An import that
@@ -218,6 +222,7 @@ language either; each language is two files in the language directory.
 | `@scan.TYPE` | unparsed text (a C macro body): every identifier in it is a mention |
 | `@import.path` | an import target; quotes are stripped |
 | `@import.text` | the same, for text that becomes part of the file (`#include`): the `t` flag |
+| `@import.rooted` | the same, written from a folder that headers are looked for in (`#include <...>`): the flags `tr` |
 | `@import.module` | the same, with dots turned into slashes |
 | `@import.alias` | in a pattern with one of those: the name the import is given in this file |
 | `@export.path`, `@export.module` | an import that is passed on to whoever imports this file |

@@ -744,6 +744,7 @@ typedef struct {
     u32 line;
     String8 target, raw, alias;
     b32 passed, qualified, text;
+    b32 rooted; /* text, by <...>: its target is written from a folder that headers are looked for in */
 } Import;
 
 typedef VEC(String8) Names;
@@ -1029,7 +1030,8 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
             im->alias = Str8(0, 0);
             im->passed = c->kind == Cap_Export;
             im->qualified = b_false;
-            im->text = Str8Match(c->arg, Str8Lit("text"));
+            im->rooted = Str8Match(c->arg, Str8Lit("rooted"));
+            im->text = im->rooted || Str8Match(c->arg, Str8Lit("text"));
         } break;
 
         case Cap_Doc:
@@ -1558,7 +1560,7 @@ internal void write_imports(Scan *s) {
 
         /* one pattern with the alias and one without may both have matched it: written once, with what each knew */
         b32 again = b_false;
-        b32 passed = im->passed, qual = im->qualified, as_text = im->text;
+        b32 passed = im->passed, qual = im->qualified, as_text = im->text, rooted = im->rooted;
         String8 alias = im->alias;
         for (u32 k = 0; k < imports->count; k++) {
             Import *other = &imports->v[k];
@@ -1572,6 +1574,7 @@ internal void write_imports(Scan *s) {
             passed = passed || other->passed;
             qual = qual || other->qualified;
             as_text = as_text || other->text;
+            rooted = rooted && other->rooted;
             if (!alias.size) {
                 alias = other->alias;
             }
@@ -1588,7 +1591,7 @@ internal void write_imports(Scan *s) {
         printf("i\t%u\t", im->line);
         put_field(im->target);
         if (passed || qual || as_text || alias.size) {
-            printf("\t%s%s%s", passed ? "x" : "", qual ? "q" : "", as_text ? "t" : "");
+            printf("\t%s%s%s%s", passed ? "x" : "", qual ? "q" : "", as_text ? "t" : "", rooted ? "r" : "");
         }
         if (alias.size) {
             printf("\t");

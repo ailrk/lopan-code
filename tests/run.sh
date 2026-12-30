@@ -1149,6 +1149,20 @@ done
 "$code" scan "$t/ch" > "$t/ch.idx" 2>/dev/null
 got=$(awk -F'\t' '$1 == "n" && $4 == "method" && $8 == "probe" { sub(/\.h#.*/, "", $2); print $2 }' "$t/ch.idx" | sort | tr '\n' ',')
 check "a .h is C++ by its own text (got: $got)" '[ "$got" = "y_class,y_comment,y_enum,y_error,y_in_if,y_include,y_name,y_public,y_ref,y_space,y_template," ]'
+# <a/b.h> is a header of the project if it is clear which one, by the folders; never by nearness, and never for the system's names
+ro=$t/rooted
+mkdir -p "$ro/include/k" "$ro/tools/include/k" "$ro/tools/perf" "$ro/net" "$ro/deps/a/x" "$ro/deps/b/x" "$ro/deps/c/one"
+for f in include/k/t.h tools/include/k/t.h deps/a/x/two.h deps/b/x/two.h deps/c/one/only.h deps/c/string.h net/t.h; do echo 'extern int v;' > "$ro/$f"; done
+mkdir -p "$ro/deps/c/sys" && cp "$ro/net/t.h" "$ro/deps/c/sys/types.h" && cp "$ro/net/t.h" "$ro/deps/c/config.h"
+printf '#include <k/t.h>\n#include <x/two.h>\n#include <one/only.h>\n#include <string.h>\n#include <sys/types.h>\n#include <config.h>\n' > "$ro/net/n.c"
+printf '#include <k/t.h>\n' > "$ro/tools/perf/p.c"
+printf '#include <k/t.h>\n#include <string>\n' > "$ro/include/k/u.hh"
+"$code" scan "$ro" > "$t/ro.idx" 2>/dev/null
+got=$(awk -F'\t' '$1 == "e" && $2 == "import" { sub(/#.*/, "", $3); print $3 ">" $4 }' "$t/ro.idx" | sort | tr '\n' ' ')
+check "<a/b.h> leads to the header that is clearly meant (got: $got)" \
+    '[ "$got" = "include/k/u.hh>include/k/t.h net/n.c>deps/c/one/only.h net/n.c>include/k/t.h tools/perf/p.c>tools/include/k/t.h " ]'
+edit "$ro" move include/k/t.h '' include > "$t/ro1"
+check "move: <a/b.h> is named from its folder still" 'grep -qx "#include <t.h>" "$ro/net/n.c" && grep -qx "#include <t.h>" "$ro/include/k/u.hh" && grep -qx "#include <k/t.h>" "$ro/tools/perf/p.c"'
 
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))

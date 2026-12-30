@@ -13,6 +13,8 @@
 - C++: a template function right above another one, with no empty line between, has a box of its own. It was in the box of the one below.
 - C++: a header named `.h` is read as C++ if its own text is C++. All were read as C, and a class in one was in pieces.
 - C++: a `static` function of a class is seen from other files. It was taken for private to its own, as a `static` function of C is.
+- C: `#include <a/b.h>` leads to the project's own header, and a function or a macro in it is found: only `#include "a/b.h"` did. If several
+  headers could be meant and the folders don't say which, it leads nowhere. So it is for C++ now, where the nearest one was taken.
 
 ## 0.11.0
 

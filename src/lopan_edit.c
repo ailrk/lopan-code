@@ -536,6 +536,7 @@ typedef struct {
     Path from, to;
     String8 target;
     u32 line;
+    b32 rooted;
 } Import;
 Slice(Imports, Import);
 
@@ -601,7 +602,7 @@ internal b32 named_from_root(String8 stem, String8 tail) {
 internal String8 import_fresh(Edit *e, ImportFix *fx, Import *im, Path importer1, Path imported1, b32 imported_moved,
                               b32 module) {
     String8 t = im->target;
-    String8 near = module ? (String8){ 0 } : Str8PathResolve(e->arena, path_dir(im->from.s), t);
+    String8 near = module || im->rooted ? (String8){ 0 } : Str8PathResolve(e->arena, path_dir(im->from.s), t);
     for (u32 form = 0; form < 3; form++) {
         String8 stem = stem_of(im->to.s, form);
         if (!stem.size)
@@ -1164,7 +1165,8 @@ internal Imports imports_of(Edit *e) {
     ProjImport *imps = Code_Imports(e->p, e->arena, &count);
     Imports all = ImportsMake(e->arena, count);
     for (u32 i = 0; i < count; i++)
-        all.v[i] = (Import){ path_old(imps[i].from), path_old(imps[i].to), imps[i].target, edit_line(imps[i].line) };
+        all.v[i] = (Import){ path_old(imps[i].from), path_old(imps[i].to), imps[i].target, edit_line(imps[i].line),
+                             imps[i].rooted };
     return all;
 }
 #undef CBELT_UNSAFE

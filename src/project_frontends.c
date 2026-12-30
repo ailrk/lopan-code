@@ -1092,6 +1092,7 @@ internal void answer_import(AnswerFile *a, Fields *fld) {
     im->passed = Str8FindByte(flags, 'x') != STR8_NOT_FOUND;
     im->qualified = Str8FindByte(flags, 'q') != STR8_NOT_FOUND;
     im->text = Str8FindByte(flags, 't') != STR8_NOT_FOUND;
+    im->rooted = Str8FindByte(flags, 'r') != STR8_NOT_FOUND;
     im->alias = fld->count > 4 ? interned(a->p, field(a->tmp, fld->v[4])) : (String8){ 0 };
 }
 

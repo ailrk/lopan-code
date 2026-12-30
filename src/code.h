@@ -68,6 +68,7 @@ typedef struct {
     InProject from, to;
     String8 target;
     u32 line;
+    b32 rooted; /* #include <...>: never written from beside the importer */
 } ProjImport;
 ProjImport *Code_Imports(Project *p, Arena *arena, u32 *count);
 

@@ -179,8 +179,8 @@ internal usize past_quiet(String8 s, usize at) {
             at++;
         }
     } else if (c == '/' && at + 1 < s.size && s.str[at + 1] == '*') {
-        at += 2;
-        while (at < s.size && !(s.str[at] == '/' && s.str[at - 1] == '*' && s.str[at - 2] != '/')) {
+        at += 3; /* (its end can't share the star of its beginning) */
+        while (at < s.size && !(s.str[at] == '/' && s.str[at - 1] == '*')) {
             at++;
         }
         at = Min(at + 1, s.size);
@@ -189,7 +189,9 @@ internal usize past_quiet(String8 s, usize at) {
         while (at < s.size && s.str[at] != c && s.str[at] != '\n') {
             at += s.str[at] == '\\' ? 2 : 1;
         }
-        at = Min(at + 1, s.size);
+        /* (one that isn't closed, as in #error don't, ends with its line, and the next line begins as one) */
+        b32 closed = at < s.size && s.str[at] == c;
+        at = Min(closed ? at + 1 : at, s.size);
     }
     return at;
 }

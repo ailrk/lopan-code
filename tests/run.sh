@@ -1127,6 +1127,10 @@ hdr y_name 'int f(std::string a);\n'
 hdr y_ref 'int f(const X &a);\n'
 hdr y_enum 'enum class X { A };\n'
 hdr y_in_if '#if FEATURE\nclass EXPORT X : Y {\n};\n#endif\n'
+hdr y_error "#ifndef __cplusplus\\n#error This isn't for C\\n#endif\\nclass X { int a; };\\n"
+hdr y_comment '/* see src/*/\nclass X { int a; };\n/* */\n'
+hdr n_error "#ifndef FOO\\n#error don't\\n#ifdef __cplusplus\\nnamespace a { }\\n#endif\\n#endif\\n"
+hdr n_comment '/*/ class X { */\nint f(void);\n/* off\nclass X {};\n//*/\n'
 hdr n_both '#ifdef __cplusplus\n#include <string>\nnamespace a { class X {}; }\nextern "C" {\n#endif\nint f(void);\n#ifdef __cplusplus\n}\n#endif\n'
 hdr n_elif '#if A\nint a;\n#elif defined(__cplusplus)\nclass X {};\n#endif\n'
 hdr n_quiet '/* class X { */\n// namespace a {\nstatic const char *s = "template <class T> \\" class X { ";\n#define M(x) class X { x }; \\\n    namespace a {\nint f(void);\n'
@@ -1138,7 +1142,7 @@ for h in "$t"/ch/*.h; do # read as C++ a function in a struct is a method, as C 
 done
 "$code" scan "$t/ch" > "$t/ch.idx" 2>/dev/null
 got=$(awk -F'\t' '$1 == "n" && $4 == "method" && $8 == "probe" { sub(/\.h#.*/, "", $2); print $2 }' "$t/ch.idx" | sort | tr '\n' ',')
-check "a .h is C++ by its own text (got: $got)" '[ "$got" = "y_class,y_enum,y_in_if,y_include,y_name,y_public,y_ref,y_space,y_template," ]'
+check "a .h is C++ by its own text (got: $got)" '[ "$got" = "y_class,y_comment,y_enum,y_error,y_in_if,y_include,y_name,y_public,y_ref,y_space,y_template," ]'
 
 # how names are matched: the same cases in every language
 sh "$here/matching.sh" "$code" || fails=$((fails + 1))

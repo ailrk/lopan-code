@@ -6,7 +6,8 @@ calls, uses and imports what.
 **Get lopan:** it brings lopan-code along and starts it by itself. [What it shows, and the languages](https://ailrk.github.io/lopan-code/).
 
 - Changes you haven't committed, in the code.
-- Move, rename and remove from the map; undo puts every byte back.
+- Move, rename and remove from the map; undo puts every byte back. Types aren't known: renaming a method may take along a call
+  of another type's method with the same name, so build afterwards.
 - Layers from git: churn, age, owner.
 
 No compiler is asked: names are matched, and some of that is [guessing](https://ailrk.github.io/lopan-code/#guess).

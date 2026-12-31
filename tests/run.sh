@@ -820,7 +820,9 @@ s.kt#nam|fun new(n: Int): Int = f(nam = new(1))@|
 X
 edit "$me" rename 'e.rs#new' '' make > /dev/null
 check "edit: ... and another's function of its name stays" 'grep -q "fn make() -> S { S(Vec::new()) }" "$me/e.rs"'
-"$code" scan "$t/itself-was" > "$t/itself.idx"
+# (leaks not counted, or a sanitizer build shows Kotlin's file as text: see below, where that is so for the rest)
+ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=0" "$code" scan "$t/itself-was" > "$t/itself.idx"
+check "a call of itself is known in Kotlin too" 'has "$t/itself.idx" "^r\t.*s.kt#nam"'
 check "a call of itself is no edge" '! awk -F"\t" "\$1 == \"e\" && \$3 == \$4" "$t/itself.idx" | grep -q .'
 
 # a rename reaches every file that uses the name, however many (it once stopped at 256)

@@ -27,7 +27,8 @@
   renamed too. Where it isn't known whether the same function is meant (`self.left.depth()` in `depth`), it stays, and the message names its line.
 - C++: of two enums of one name (`Meta::Kind` and `Other::Kind`), `Other::Kind::None` leads to the one it names. A value of an `enum class` is no
   name by itself, so a class called the same is found: in kakoune, 793 mentions of its class `String` led nowhere.
-- `x.name` is no local variable, whatever is called `name` there: in `w = c.w()` the call wasn't seen.
+- `x.name` is no local variable, whatever is called `name` there: in `w = c.w()` the call wasn't seen. In Go and Rust it
+  still isn't.
 - C++: `x.begin()`, `x.size()`, `s.c_str()` and other names that every container of the standard library has lead to a class of the project
   only from inside that class, or from a function that names it. In ninja, 180 calls of `std::string`'s `c_str` led to a class of a test.
 - C: `#include <a/b.h>` leads to the project's own header, and a function or a macro in it is found: only `#include "a/b.h"` did. If several

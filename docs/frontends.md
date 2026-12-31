@@ -232,6 +232,7 @@ language either; each language is two files in the language directory.
 | `@alias.scoped` | the same, for one that is only written after `::`: the `n` flag |
 | `@ref.TYPE` | a mention; the node's text is the name |
 | `@ref.TYPE.member` | the same, written after a dot (`x.name`): the `m` flag above |
+| `@ref.TYPE.field` | the same, written after a dot, where methods are no `@member` (Go, Rust): it is no local, whatever is called so there. No flag |
 | `@ref.TYPE.common` | the same, for a name the language's own library has on much of what it has (`x.size()`): the flags `mc` |
 | `@ref.TYPE.scoped` | the same, written after `::` (`X::name`, with X as `@object`, or `::name`): the `n` flag |
 | `@object` | in a pattern with a `@ref`: what the name is written after (`x` of `x.name`, `M` of `M.name`); with a `@def`: whose it is, where it stands outside of that (`X` of `int X::f() {}`) |

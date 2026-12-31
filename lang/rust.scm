@@ -29,7 +29,7 @@
 
 (call_expression function: (identifier) @ref.call)
 (call_expression function: (scoped_identifier name: (identifier) @ref.call))
-(call_expression function: (field_expression field: (field_identifier) @ref.call))
+(call_expression function: (field_expression field: (field_identifier) @ref.call.field))
 (macro_invocation macro: (identifier) @ref.call)
 (type_identifier) @ref.use
 (identifier) @ref.use

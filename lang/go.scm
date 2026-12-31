@@ -22,7 +22,8 @@
 ; ---- mentions ----
 
 (call_expression function: (identifier) @ref.call)
-(call_expression function: (selector_expression field: (field_identifier) @ref.call))
+; (.field for calls alone: x.name that isn't called is a field nearly always, and would lead to a function of that name)
+(call_expression function: (selector_expression field: (field_identifier) @ref.call.field))
 (type_identifier) @ref.use
 (identifier) @ref.use
 (selector_expression field: (field_identifier) @ref.use)

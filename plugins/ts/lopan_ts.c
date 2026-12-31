@@ -72,6 +72,7 @@ typedef struct {
     String8 type, name, object;
     u32 object_byte;
     b32 member, scoped; /* written after a dot; after `::` */
+    b32 field;          /* after a dot, in a language whose methods are no members here: no local, and nothing else */
     b32 common;         /* after a dot, and the language's own library has it on much of what it has */
 } Ref;
 typedef struct {
@@ -823,7 +824,7 @@ internal Ref *ref_add(Scan *s, u32 byte, u32 line, u32 col, u32 pattern, String8
     r->pattern = pattern;
     r->type = type;
     r->name = name;
-    r->member = r->scoped = r->common = b_false;
+    r->member = r->scoped = r->field = r->common = b_false;
     r->object = Str8(0, 0);
     r->object_byte = 0;
     return r;
@@ -1000,6 +1001,7 @@ internal void take_match(Scan *s, TSQueryMatch *m) {
                 r->common = Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("common"));
                 r->member = r->common || Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("member"));
                 r->scoped = Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("scoped"));
+                r->field = Str8Match(Str8Skip(r->type, dot + 1), Str8Lit("field"));
                 r->type = Str8Prefix(r->type, dot);
             }
             ref_at = s->refs.count - 1;
@@ -1501,7 +1503,7 @@ internal b32 not_a_mention(Scan *s, Ref *r) {
     /* T::name, T a parameter of the template: whose it is only its user knows. (N::T::name is of N's T) */
     b32 of_a_local =
         r->scoped && r->object.size && !after_a_dot(s->text, r->object_byte) && is_local(s, r->object, r->byte);
-    b32 of_something = (r->member || r->scoped) && after_a_dot(s->text, r->byte);
+    b32 of_something = (r->member || r->scoped || r->field) && after_a_dot(s->text, r->byte);
     return is_own_name(s, r->byte) || (!of_something && is_local(s, r->name, r->byte)) || of_a_local;
 }
 

@@ -825,6 +825,19 @@ ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=0" "$code" scan "$t/it
 check "a call of itself is known in Kotlin too" 'has "$t/itself.idx" "^r\t.*s.kt#nam"'
 check "a call of itself is no edge" '! awk -F"\t" "\$1 == \"e\" && \$3 == \$4" "$t/itself.idx" | grep -q .'
 
+# x.addr() is no local, though one is called addr there; the bare addr is, and a field that is only read stays unseen beside one
+dt=$t/dotted
+mkdir -p "$dt"
+printf 'package a\n\ntype T struct{ size int }\n\nfunc (t *T) addr(n int) int { return n }\n\nfunc size() int { return 1 }\n\nfunc w(t *T) int {\n\taddr := t.addr(1)\n\tsize := t.size\n\treturn t.addr(addr) + size\n}\n' > "$dt/a.go"
+printf 'struct T;\n\nimpl T {\n    fn addr(&self, n: u32) -> u32 { n }\n}\n\nfn w(t: &T) -> u32 {\n    let addr = t.addr(1);\n    t\n        .addr(addr)\n}\n' > "$dt/b.rs"
+"$code" scan "$dt" > "$dt.idx"
+got=$(awk -F'\t' '$1 == "e" && $3 ~ /#w$/ && $4 !~ /#T$/ { print $2, $4, $5 }' "$dt.idx" | tr '\n' ',')
+check "Go and Rust: a call after a dot is no local, whatever is called so there (got: $got)" '[ "$got" = "call a.go#addr 2,call b.rs#addr 2," ]'
+cp -r "$dt" "$dt-was"
+for id in a.go#addr b.rs#addr; do edit "$dt" rename "$id" '' new > /dev/null 2>&1; done
+got=$(diff -r "$dt-was" "$dt" | sed -n 's/^> *//p' | tr -d '\t' | tr '\n' '@')
+check "edit: ... and is renamed, the local not (got: $got)" '[ "$got" = "func (t *T) new(n int) int { return n }@addr := t.new(1)@return t.new(addr) + size@fn new(&self, n: u32) -> u32 { n }@let addr = t.new(1);@.new(addr)@" ]'
+
 # a rename reaches every file that uses the name, however many (it once stopped at 256)
 rn=$t/many
 mkdir -p "$rn" && printf 'int helper(int x);\n' > "$rn/h.h" && printf '#include "h.h"\nint helper(int x) { return x; }\n' > "$rn/h.c"

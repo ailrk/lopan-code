@@ -23,6 +23,8 @@
   outside its class (`int X::f() {}`) was renamed without its declaration in the class. And of several functions of one name in one
   class or file (overloads), one was renamed, and calls that meant another with it, or none. Overloads right below each other are still
   renamed together.
+- Renaming a function that calls itself, or a type that names itself (`struct node *next`), left that name as it was and reported success. It is
+  renamed too. Where it isn't known whether the same function is meant (`self.left.depth()` in `depth`), it stays, and the message names its line.
 - C++: of two enums of one name (`Meta::Kind` and `Other::Kind`), `Other::Kind::None` leads to the one it names. A value of an `enum class` is no
   name by itself, so a class called the same is found: in kakoune, 793 mentions of its class `String` led nowhere.
 - `x.name` is no local variable, whatever is called `name` there: in `w = c.w()` the call wasn't seen.

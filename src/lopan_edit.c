@@ -76,8 +76,9 @@ typedef struct {
     Changes changes; /* the files the operation writes */
     MadeDir *made;   /* the last first */
     String8 error;
-    Id now;       /* id of what the operation made or moved, to select */
-    u32 rewrites; /* places where an import or a module's name was written again */
+    Id now;                  /* id of what the operation made or moved, to select */
+    u32 rewrites;            /* places where an import or a module's name was written again */
+    u32 unsure, unsure_line; /* a rename left so many f in f as they were, and where the first is */
     /* files whose imports still say the old name of what was moved */
     Str8Array stale;
     String8 unimportable; /* the new name, if they do because their language can't import it */
@@ -1456,6 +1457,15 @@ internal b32 is_function(Node const *n) {
     return is_kind(n, "fn") || is_kind(n, "method");
 }
 
+/* where a definition's own name is written, and where it is named inside itself */
+internal b32 own_name(Ref const *r) {
+    return Str8Match(r->type, Str8Lit("def")) && !r->guess;
+}
+
+internal b32 named_inside(Ref const *r) {
+    return Str8Match(r->type, Str8Lit("def")) && r->guess;
+}
+
 /* where the last <...> or (...) of s begins, if s ends in one; else its end */
 internal usize bracket_start(String8 s, u8 open, u8 close) {
     u32 depth = 0;
@@ -1477,7 +1487,7 @@ internal String8 owner_written(Edit *e, u32 at) {
     u32 file = file_of(ix, at);
     for (u32 i = 0; i < ix->ref_count && file != NONE; i++) {
         Ref *r = ref_of(ix, i);
-        if (r->dst != at || !Str8Match(r->type, Str8Lit("def")) || !Str8Match(r->name, node_of(ix, at)->name))
+        if (r->dst != at || !own_name(r) || !Str8Match(r->name, node_of(ix, at)->name))
             continue;
         Lines l = lines_of(e->arena, text_of(e, path_node(node_of(ix, file))));
         String8 before = lines_get(&l, edit_line(r->line), edit_line(r->line));
@@ -1567,6 +1577,331 @@ internal u32 overload_boxes(Edit *e, u32 at) {
     return count;
 }
 
+internal b32 ends_with(String8 s, String8 end) {
+    return s.size >= end.size && Str8Match(Str8Suffix(s, end.size), end);
+}
+
+internal b32 begins_with(String8 s, String8 begin) {
+    return s.size >= begin.size && Str8Match(Str8Prefix(s, begin.size), begin);
+}
+
+/* is it one of the words, with a space between them? */
+internal b32 one_of(String8 word, String8 words) {
+    while (word.size && words.size) {
+        if (Str8Match(Str8Eat(&words, ' '), word))
+            return b_true;
+    }
+    return b_false;
+}
+
+/* the name that s ends with; empty if it ends with something else */
+internal String8 last_name(String8 s) {
+    usize b = s.size;
+    while (b && name_char(s.str[b - 1]))
+        b--;
+    return Str8Skip(s, b);
+}
+
+/* s from its first word on, without `pub`, `pub(crate)` and the like */
+internal String8 past_marks(String8 s) {
+    for (;;) {
+        s = Str8Trim(s);
+        usize n = 0;
+        while (n < s.size && name_char(s.str[n]))
+            n++;
+        if (!one_of(Str8Prefix(s, n), Str8Lit("pub unsafe default const async auto")))
+            return s;
+        s = Str8Skip(s, n);
+        if (s.size && s.str[0] == '(') {
+            while (s.size && s.str[0] != ')')
+                s = Str8Skip(s, 1);
+            s = Str8Skip(s, s.size ? 1 : 0);
+        }
+    }
+}
+
+/* Rust: the head of the `impl` or `trait` whose block s, a file up to somewhere, ends in; empty if it ends in another, or in none */
+internal String8 impl_head(String8 s) {
+    u32 depth = 0;
+    usize open = s.size;
+    for (usize i = s.size; i-- > 0 && open == s.size;) {
+        b32 quoted = i && i + 1 < s.size && s.str[i - 1] == '\'' && s.str[i + 1] == '\'';
+        if (quoted)
+            continue;
+        if (s.str[i] == '}')
+            depth++;
+        else if (s.str[i] == '{' && !depth)
+            open = i;
+        else if (s.str[i] == '{')
+            depth--;
+    }
+    if (open == s.size)
+        return (String8){ 0 };
+
+    /* a head may go over several lines: up to the one that begins it */
+    for (usize end = open, b = open;; end = --b) {
+        while (b && s.str[b - 1] != '\n')
+            b--;
+        String8 line = Str8Trim(Str8Substr(s, b, end)), head = past_marks(Str8Substr(s, b, open));
+        usize n = 0;
+        while (n < head.size && name_char(head.str[n]))
+            n++;
+        String8 word = Str8Prefix(head, n);
+        if (one_of(word, Str8Lit("impl trait")))
+            return head;
+        if (!b || one_of(word, Str8Lit("fn mod")) || (end != open && !line.size) || begins_with(line, Str8Lit("}")))
+            return (String8){ 0 };
+    }
+}
+
+/* Rust: the X of `impl X {`, `impl<T: A> a::X<T> {` and `impl A for X {` */
+internal String8 impl_type(String8 head) {
+    if (!begins_with(head, Str8Lit("impl")))
+        return (String8){ 0 };
+    String8 s = Str8Trim(Str8Skip(head, 4));
+    usize type = 0, end = 0;
+    u32 depth = 0;
+    b32 generic = s.size && s.str[0] == '<';
+    for (usize i = 0; i < s.size; i++) {
+        u8 c = s.str[i];
+        if (c == '<' || c == '(' || c == '[')
+            depth++;
+        else if (depth && (c == ')' || c == ']' || (c == '>' && s.str[i - 1] != '-')))
+            depth--;
+        if (generic && !depth) {
+            generic = b_false;
+            type = i + 1;
+        }
+        if (!depth && begins_with(Str8Skip(s, i), Str8Lit(" for ")))
+            type = i + 5;
+    }
+    s = Str8Trim(Str8Skip(s, type));
+    while (s.size && (s.str[0] == '&' || s.str[0] == '\'' || begins_with(s, Str8Lit("mut ")) ||
+                      begins_with(s, Str8Lit("dyn ")))) {
+        usize n = 1; /* a reference, how long it lives, `mut` */
+        while (s.str[0] != '&' && n < s.size && name_char(s.str[n]))
+            n++;
+        s = Str8Trim(Str8Skip(s, n));
+    }
+    while (end < s.size && (name_char(s.str[end]) || s.str[end] == ':'))
+        end++;
+    return last_name(Str8Prefix(s, end));
+}
+
+/* does `x, f as g, h` make the name known? (`f as g` makes g known) */
+internal b32 import_makes(String8 list, String8 name) {
+    for (usize i = 0; name.size && i + name.size <= list.size; i++) {
+        String8 rest = Str8Skip(list, i);
+        if (!begins_with(rest, name) || (i && (name_char(list.str[i - 1]) || list.str[i - 1] == '.')))
+            continue;
+        rest = Str8Skip(rest, name.size);
+        if (rest.size && (name_char(rest.str[0]) || rest.str[0] == ':'))
+            continue;
+        if (!begins_with(rest, Str8Lit(" as ")))
+            return b_true;
+    }
+    return b_false;
+}
+
+/* Python and Rust: is the name imported by a line of the function itself? */
+internal b32 imported_inside(Lines *l, Node const *n, b32 python) {
+    u32 end = edit_line(n->line1);
+    for (u32 k = edit_line(n->line0); k <= end; k++) {
+        String8 line = lines_get(l, k, k), rest = Str8Trim(line);
+        String8 word = python ? Str8Lit("import ") : Str8Lit("use ");
+        if (python && !begins_with(rest, word) && !begins_with(rest, Str8Lit("from ")))
+            continue;
+        for (usize i = 0; i + word.size <= line.size; i++) {
+            if ((i && name_char(line.str[i - 1])) || !begins_with(Str8Skip(line, i), word))
+                continue;
+            /* to its end: `;`, or `)` where it is in brackets */
+            String8 list = Str8Skip(lines_get(l, k, end), i + word.size);
+            u8 stop = !python ? ';' : list.size && list.str[0] == '(' ? ')' : '\n';
+            usize to = 0;
+            while (to < list.size && list.str[to] != stop)
+                to++;
+            if (import_makes(Str8Prefix(list, to), n->name))
+                return b_true;
+            break;
+        }
+    }
+    return b_false;
+}
+
+/* where f is defined, or is named inside itself */
+typedef struct {
+    String8 ext;    /* the file's, without the dot */
+    String8 file;   /* all of the file before it */
+    String8 before; /* on its line, before it */
+    String8 last;   /* before it, over lines, up to what isn't blank */
+    String8 after;  /* on its line, after it */
+} Spot;
+
+internal Spot spot_of(Lines *l, String8 path, Ref const *r) {
+    Spot p = { 0 };
+    p.ext = Str8Skip(path, path_no_ext(path).size);
+    p.ext = Str8Skip(p.ext, p.ext.size ? 1 : 0);
+    String8 line = lines_get(l, edit_line(r->line), edit_line(r->line));
+    usize col = Min(r->col ? r->col - 1 : 0, line.size);
+    p.before = Str8Prefix(line, col);
+    p.after = Str8Skip(line, Min(col + r->name.size, line.size));
+    p.file = Str8Prefix(l->text, line.size ? (usize)(line.str - l->text.str) + col : 0);
+    p.last = Str8Trim(p.file);
+    return p;
+}
+
+/* where the definition's name is written */
+internal Spot spot_defined(Edit *e, u32 at, Lines *l, String8 path) {
+    Index *ix = e->ix;
+    for (u32 i = 0; i < ix->ref_count; i++) {
+        Ref *r = ref_of(ix, i);
+        if (r->dst == at && own_name(r) && Str8Match(r->name, node_of(ix, at)->name))
+            return spot_of(l, path, r);
+    }
+    return (Spot){ 0 };
+}
+
+/* `f = 1` and `f: 1`: an argument's name, or a field's, is another than the function's */
+internal b32 names_a_field(Spot *p) {
+    String8 next = Str8Trim(p->after);
+    u8 c = next.size ? next.str[0] : 0, d = next.size > 1 ? next.str[1] : 0,
+       was = p->last.size ? p->last.str[p->last.size - 1] : 0;
+    b32 in_a_list = was == '(' || was == '{' || was == ',';
+    if (c == '=' && d != '=' && d != '>' && d != '~') {
+        if (one_of(p->ext, Str8Lit("lua")))
+            return in_a_list; /* (`f = nil` is f) */
+        return !one_of(p->ext, Str8Lit("js jsx mjs cjs ts tsx mts cts nix"));
+    }
+    return c == ':' && d != ':' && in_a_list && one_of(p->ext, Str8Lit("cs swift go rs php"));
+}
+
+/* does what stands before it say that a type follows? A function is none */
+internal b32 names_a_type(Spot *p) {
+    String8 next = Str8Trim(p->after), s = p->last;
+    if (!one_of(p->ext, Str8Lit("ts tsx mts cts")) || begins_with(next, Str8Lit("(")))
+        return b_false;
+    if (one_of(last_name(s), Str8Lit("as is extends implements satisfies keyof")))
+        return b_true;
+    return ends_with(s, Str8Lit(":")) || ends_with(s, Str8Lit("<")) ||
+           (ends_with(s, Str8Lit("|")) && !ends_with(s, Str8Lit("||"))) ||
+           (ends_with(s, Str8Lit("&")) && !ends_with(s, Str8Lit("&&")));
+}
+
+/* Is it a method in a language where a method is never called without what it is of? A bare f is another f there. */
+internal b32 bare_is_another(Edit *e, u32 at, Spot *p, Spot *defined) {
+    u32 up = node_of(e->ix, at)->parent;
+    Node *in = up == NONE ? 0 : node_of(e->ix, up);
+    if (one_of(p->ext, Str8Lit("py pyi"))) /* (but `@size.setter` is of the size before it) */
+        return in && is_kind(in, "class") && !ends_with(p->last, Str8Lit("@"));
+    if (one_of(p->ext, Str8Lit("php")))
+        return in && !is_kind(in, "file") && !is_kind(in, "namespace");
+    if (one_of(p->ext, Str8Lit("go")))
+        return owner_written(e, at).size > 0;
+    if (one_of(p->ext, Str8Lit("rs")))
+        return impl_head(defined->file).size > 0;
+    return b_false;
+}
+
+typedef enum {
+    Itself_Not,
+    Itself_Yes,
+    Itself_Unknown, /* x.f() in f: x may be another of its kind, or something else that has an f */
+} Itself;
+
+/* a function f is written inside f, and nothing before it says whose: is it f that is meant? */
+internal Itself bare_itself(Edit *e, u32 at, Lines *l, Spot *p, Spot *defined) {
+    Node *n = node_of(e->ix, at);
+    b32 python = one_of(p->ext, Str8Lit("py pyi"));
+    if (ends_with(p->before, Str8Lit("\\")) && one_of(p->ext, Str8Lit("php")))
+        return Itself_Not;
+    if (names_a_field(p) || bare_is_another(e, at, p, defined))
+        return Itself_Not;
+    if ((python || one_of(p->ext, Str8Lit("rs"))) && imported_inside(l, n, python))
+        return Itself_Not;
+    return names_a_type(p) ? Itself_Unknown : Itself_Yes;
+}
+
+/* f is written inside f: is it f that is meant? By what stands before it, after it, and where f is defined. Where it isn't clear, not: to
+ * rename what is something else breaks what was right */
+internal Itself itself_at(Edit *e, u32 at, Ref const *r) {
+    Index *ix = e->ix;
+    Node *n = node_of(ix, at);
+    u32 file = file_of(ix, at);
+    if (file == NONE)
+        return Itself_Unknown;
+    String8 path = path_node(node_of(ix, file)).s;
+    Lines l = lines_of(e->arena, text_of(e, path_node(node_of(ix, file))));
+    Spot p = spot_of(&l, path, r), defined = spot_defined(e, at, &l, path);
+    String8 s = p.before, next = Str8Trim(p.after);
+    b32 rust = one_of(p.ext, Str8Lit("rs")), function = is_function(n);
+
+    /* `f::x` and `f!()` are a module and a macro; a field in Java and PHP has names of its own */
+    if (function && rust &&
+        ((begins_with(p.after, Str8Lit("::")) && !begins_with(p.after, Str8Lit("::<"))) ||
+         (begins_with(p.after, Str8Lit("!")) && !begins_with(p.after, Str8Lit("!=")))))
+        return Itself_Not;
+    if (function && one_of(p.ext, Str8Lit("java php")) && !begins_with(next, Str8Lit("(")) &&
+        !(ends_with(s, Str8Lit("::")) && one_of(p.ext, Str8Lit("java"))))
+        return Itself_Not;
+    if (one_of(p.ext, Str8Lit("php")) && ends_with(s, Str8Lit("$")))
+        return Itself_Not;
+    if (one_of(p.ext, Str8Lit("clj cljs cljc")) && ends_with(s, Str8Lit("/")))
+        return Itself_Not;
+    /* `let f x = f x`, without `rec`: the f before it */
+    if (one_of(p.ext, Str8Lit("ml mli sml sig fun v")) &&
+        one_of(last_name(defined.last), Str8Lit("let val nonrec Definition")))
+        return Itself_Not;
+    if (function && one_of(p.ext, Str8Lit("py pyi")) &&
+        (begins_with(Str8Trim(s), Str8Lit("from ")) || begins_with(Str8Trim(s), Str8Lit("import "))))
+        return Itself_Not;
+
+    b32 colons = ends_with(s, Str8Lit("::")), lua = one_of(p.ext, Str8Lit("lua"));
+    if (colons || ends_with(s, Str8Lit("->")))
+        s = Str8Chop(s, 2);
+    else if ((ends_with(s, Str8Lit(".")) && !ends_with(s, Str8Lit(".."))) || (lua && ends_with(s, Str8Lit(":"))))
+        s = Str8Chop(s, 1);
+    else
+        return function ? bare_itself(e, at, &l, &p, &defined) : Itself_Yes;
+    if (colons && is_cpp(path_read(path)))
+        return Itself_Yes; /* (whose it is was known when it was matched) */
+    if (ends_with(s, Str8Lit("super()")))
+        return Itself_Not;
+    if (colons && rust) { /* X::<T>::f */
+        s = Str8Prefix(s, bracket_start(s, '<', '>'));
+        s = ends_with(s, Str8Lit("::")) ? Str8Chop(s, 2) : s;
+    }
+
+    /* all of a.b.c, or it is no name alone */
+    usize b = s.size;
+    while (b && (name_char(s.str[b - 1]) || s.str[b - 1] == '.' || s.str[b - 1] == '$' || s.str[b - 1] == '@'))
+        b--;
+    String8 x = Str8Skip(s, b), before = Str8Prefix(s, b);
+    if (ends_with(before, Str8Lit("->")) || ends_with(before, Str8Lit("::")))
+        x = (String8){ 0 };
+    if (rust && colons && Str8Match(x, Str8Lit("self"))) /* the module's */
+        return bare_itself(e, at, &l, &p, &defined);
+    if (one_of(x, Str8Lit("self this $this Self static cls __MODULE__")))
+        return Itself_Yes;
+    if (one_of(x, Str8Lit("super parent base")) || ends_with(x, Str8Lit(".super")))
+        return Itself_Not;
+    if (x.size && n->parent != NONE && !is_kind(node_of(ix, n->parent), "file") &&
+        Str8Match(x, node_of(ix, n->parent)->name))
+        return Itself_Yes;
+    String8 owner = owner_written(e, at); /* `M.` in Lua; `(a *A)` in Go */
+    if (x.size && Str8Match(x, Str8Chop(owner, 1)))
+        return Itself_Yes;
+    if (one_of(p.ext, Str8Lit("go"))) {
+        String8 rest = owner, name = Str8Eat(&rest, ' ');
+        if (!owner.size)
+            return Itself_Not; /* a function of a package is not called so: that is another package's */
+        if (x.size && Str8Match(x, Str8Skip(name, 1)))
+            return Itself_Yes;
+    }
+    if (colons)
+        return rust && x.size && Str8Match(x, impl_type(impl_head(defined.file))) ? Itself_Yes : Itself_Not;
+    return Itself_Unknown;
+}
+
 /* a rename that would change only a part of what has to change isn't begun */
 internal b32 renamed_whole(Edit *e, u32 at) {
     Node *n = node_of(e->ix, at);
@@ -1638,8 +1973,13 @@ internal b32 op_rename(Edit *e, Id id, String8 hash, String8 name) {
             Ref *r = ref_of(ix, i);
             if (r->dst != at || !Str8Match(r->name, old) || file_of(ix, r->src) != files.v[k])
                 continue;
+            Itself itself = named_inside(r) ? itself_at(e, at, r) : Itself_Yes;
+            if (itself == Itself_Unknown && !e->unsure++)
+                e->unsure_line = r->line;
+            if (itself != Itself_Yes)
+                continue;
             SitesPush(e->arena, &sites, (Site){ edit_line(r->line), r->col });
-            if (Str8Match(r->type, Str8Lit("def")))
+            if (own_name(r))
                 at_definition = b_true;
         }
         SiteSliceSort(SitesView(sites), cmp_site);
@@ -2238,6 +2578,9 @@ b32 Code_Edit(Project *p, Index *ix, String8 op, Out *undo, Out *message, Out *n
     /* done, and worth a word: what else was written besides what was asked, and what was left */
     if (ok && message && e->rewrites)
         OutStr(message, Str8F(e->arena, "%u import%s rewritten", e->rewrites, e->rewrites == 1 ? "" : "s and names"));
+    if (ok && message && e->unsure)
+        OutStr(message, Str8F(e->arena, "%u place%s inside it may mean it too and %s left: line %u", e->unsure,
+                              e->unsure == 1 ? "" : "s", e->unsure == 1 ? "was" : "were", e->unsure_line));
     if (ok && message && e->stale.count) {
         b32 one = e->stale.count == 1;
         OutStr(message, Str8F(e->arena, "%s%llu file%s still import%s the old name", e->rewrites ? "; " : "",

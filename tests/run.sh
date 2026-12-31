@@ -742,6 +742,87 @@ check "edit: ... or another class" 'grep -q "int count() { return 1; }" "$ov/x.h
 edit "$ov" rename 'a.go#Get' '' Take > /dev/null
 check "edit: ... or another type, in Go" 'grep -q "A) Take()" "$ov/a.go" && grep -q "B) Get()" "$ov/a.go"'
 
+# a function that calls itself is renamed with that call, though the map has no line for it; a local of its name stays, and what x.f()
+# in f means isn't known: it stays and that is said
+me=$t/itself
+mkdir -p "$me"
+printf 'int fac(int n) { return n ? n * fac(n - 1) : 1; }\nint u() { return fac(3); }\nstruct node {\n    struct node *next;\n};\n' > "$me/a.c"
+printf 'module B where\nfac :: Int -> Int\nfac 0 = 1\nfac n = n * fac (n - 1)\n\ngo :: Int -> Int\ngo n = let go = 3 in go + n\n' > "$me/B.hs"
+printf 'let rec fac n = if n = 0 then 1 else n * fac (n - 1)\nlet g x = let g = 3 in g + x\n' > "$me/c.ml"
+printf 'def fac(n):\n    return n * fac(n - 1) if n else 1\n\ndef loc(n):\n    loc = 3\n    return loc\n\nclass T:\n    def own(self):\n        return self.own()\n    def sup(self):\n        return super().sup()\n    def left(self):\n        return self.l.left()\n' > "$me/d.py"
+printf 'fn fac(n: u32) -> u32 { if n == 0 { 1 } else { n * fac(n - 1) } }\nfn loc(n: u32) -> u32 { let loc = n; loc }\nstruct S(Vec<u32>);\nimpl S {\n    fn new() -> S { S(Vec::new()) }\n    fn both(&self) { Self::both(self); S::both(self); self.both() }\n}\n' > "$me/e.rs"
+printf 'package a\n\ntype T struct{ n int }\n\nfunc (t *T) Depth() int { return t.Depth() + 1 }\n\nfunc Open() { os.Open(); Open() }\n' > "$me/f.go"
+printf 'struct T {\n    int own() {\n        return this->own() + own();\n    }\n    int size() {\n        return v.size();\n    }\n};\n' > "$me/g.cc"
+# (from here on what is another's though it is called the same: an import, a builtin, a module, a macro, a field, an argument's name)
+printf 'struct W<T>(T);\nimpl<T: Shape> Draw\n    for &mut a::W<T>\n{\n    fn make(n: u32) -> Self { W::<T>::make(1); W::make(2); T::make(3); make(4) }\n    fn arb(&self, f: &mut arb::Form) -> arb::Result { self.0.arb(f) }\n    fn mac(&self) { mac!(self); self.mac() }\n}\nfn swap(a: u8) {\n    use std::mem::{self, swap};\n    swap(a)\n}\nfn turbo<T>(n: T) { turbo::<T>(n); S { turbo: 1 } }\n' > "$me/h.rs"
+printf 'from os import open2\nclass T:\n    def open2(self, p):\n        return open2(p)\n    def pen(self):\n        self.pen(pen=1)\n    @property\n    def size(self):\n        return 1\n    @size.setter\n    def size(self, v):\n        pass\n    def deep(self):\n        def walk(n):\n            return walk(n - 1)\n        return walk(1)\n\ndef imp():\n    from z import (\n        imp)\n    return imp()\n\ndef other():\n    from .other import helper\n    return other(helper)\n' > "$me/i.py"
+printf 'package a\n\nfunc (t *T) Shut() { Shut(); t.Shut() }\n\nfunc fld(n int) T2 {\n    fld(n)\n    return T2{\n        fld: 1,\n    }\n}\n' > "$me/j.go"
+printf '<?php\nfunction strlen($s) { return \\strlen($s) + strlen(1); }\nclass P {\n    function own() { return own() + $this->own(); }\n\n    function two() { return static::two() + self::$two + $this->two; }\n}\n' > "$me/k.php"
+printf 'class A {\n    int Nam(int n) { return n > 0 ? Nam (n) : F(Nam: 1); }\n\n    int Oi() { return new X { Oi = 1 }.a; }\n}\n' > "$me/l.cs"
+printf 'class A extends B {\n    int fld() { return fld + this.fld + this.fld(); }\n}\n' > "$me/M.java"
+printf 'let print2 x = print2 (x + 1)\nlet rec a n = b n\nand b n = b (a n)\n' > "$me/n.ml"
+printf '(ns p)\n(defn join2 [x] (str/join2 x) (join2 x))\n' > "$me/p.clj"
+printf 'function ty(a: ty): ty { return ty(a) as ty; }\n' > "$me/q.ts"
+printf 'function e(n)\n    e(n)\n    e = nil\n    return {\n        e = 1 }\nend\n' > "$me/r.lua"
+printf 'fun nam(n: Int): Int = f(nam = nam(1))\n' > "$me/s.kt"
+rm -rf "$t/itself-was"
+cp -r "$me" "$t/itself-was"
+# its ID; the lines that changed, as they are after; and what it says
+while IFS='|' read -r id want say; do
+    said=$(edit "$me" rename "$id" '' new 2>&1 > "$t/itself.undo") || said="refused: $said"
+    got=$(diff -r "$t/itself-was" "$me" | sed -n 's/^> *//p' | tr '\n' '@')
+    check "edit: a function that calls itself: $id (got: $got said: $said)" '[ "$got" = "$want" ] && [ "$said" = "$say" ]'
+    edit "$me" - < "$t/itself.undo" > /dev/null
+    check "edit: ... and back" 'diff -r "$t/itself-was" "$me" > /dev/null'
+done <<'X'
+a.c#fac|int new(int n) { return n ? n * new(n - 1) : 1; }@int u() { return new(3); }@|
+a.c#node|struct new {@struct new *next;@|
+B.hs#fac|new :: Int -> Int@new 0 = 1@new n = n * new (n - 1)@|
+B.hs#go|new :: Int -> Int@new n = let go = 3 in go + n@|
+c.ml#fac|let rec new n = if n = 0 then 1 else n * new (n - 1)@|
+c.ml#g|let new x = let g = 3 in g + x@|
+d.py#fac|def new(n):@return n * new(n - 1) if n else 1@|
+d.py#loc|def new(n):@|
+d.py#T.own|def new(self):@return self.new()@|
+d.py#T.sup|def new(self):@|
+d.py#T.left|def new(self):@|1 place inside it may mean it too and was left: line 14
+e.rs#fac|fn new(n: u32) -> u32 { if n == 0 { 1 } else { n * new(n - 1) } }@|
+e.rs#loc|fn new(n: u32) -> u32 { let loc = n; loc }@|
+e.rs#both|fn new(&self) { Self::new(self); S::new(self); self.new() }@|
+f.go#Depth|func (t *T) new() int { return t.new() + 1 }@|
+f.go#Open|func new() { os.Open(); new() }@|
+g.cc#T.own|int new() {@return this->new() + new();@|
+g.cc#T.size|int new() {@|
+h.rs#make|fn new(n: u32) -> Self { W::<T>::new(1); W::new(2); T::make(3); make(4) }@|
+h.rs#arb|fn new(&self, f: &mut arb::Form) -> arb::Result { self.0.arb(f) }@|1 place inside it may mean it too and was left: line 6
+h.rs#mac|fn new(&self) { mac!(self); self.new() }@|
+h.rs#swap|fn new(a: u8) {@|
+h.rs#turbo|fn new<T>(n: T) { new::<T>(n); S { turbo: 1 } }@|
+i.py#T.open2|def new(self, p):@|
+i.py#T.pen|def new(self):@self.new(pen=1)@|
+i.py#T.size|def new(self):@@new.setter@def new(self, v):@|
+i.py#imp|def new():@|
+i.py#other|def new():@return new(helper)@|
+j.go#Shut|func (t *T) new() { Shut(); t.new() }@|
+j.go#fld|func new(n int) T2 {@new(n)@|
+k.php#strlen|function new($s) { return \strlen($s) + new(1); }@|
+k.php#P.own|function new() { return own() + $this->new(); }@|
+k.php#P.two|function new() { return static::new() + self::$two + $this->two; }@|
+l.cs#A.Nam|int new(int n) { return n > 0 ? new (n) : F(Nam: 1); }@|
+l.cs#A.Oi|int new() { return new X { Oi = 1 }.a; }@|
+M.java#A.fld|int new() { return fld + this.fld + this.new(); }@|
+n.ml#print2|let new x = print2 (x + 1)@|
+n.ml#a|let rec new n = b n@and b n = b (new n)@|
+p.clj#join2|(defn new [x] (str/join2 x) (new x))@|
+q.ts#ty|function new(a: ty): ty { return new(a) as ty; }@|3 places inside it may mean it too and were left: line 1
+r.lua#e|function new(n)@new(n)@new = nil@|
+s.kt#nam|fun new(n: Int): Int = f(nam = new(1))@|
+X
+edit "$me" rename 'e.rs#new' '' make > /dev/null
+check "edit: ... and another's function of its name stays" 'grep -q "fn make() -> S { S(Vec::new()) }" "$me/e.rs"'
+"$code" scan "$t/itself-was" > "$t/itself.idx"
+check "a call of itself is no edge" '! awk -F"\t" "\$1 == \"e\" && \$3 == \$4" "$t/itself.idx" | grep -q .'
+
 # a rename reaches every file that uses the name, however many (it once stopped at 256)
 rn=$t/many
 mkdir -p "$rn" && printf 'int helper(int x);\n' > "$rn/h.h" && printf '#include "h.h"\nint helper(int x) { return x; }\n' > "$rn/h.c"

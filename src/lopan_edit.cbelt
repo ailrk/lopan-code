@@ -180,6 +180,30 @@ file_sees : Index 'r ptr -> Ix node -> Ix node -> b32
 in_and_out : Index 'r ptr -> Ix node -> Ix node -> b32
 declared_unseen : Edit 'r ptr -> Ix node -> b32
 overload_boxes : Edit 'r ptr -> Ix node -> u32
+own_name : Ref 'a const ptr -> b32
+named_inside : Ref 'a const ptr -> b32
+ends_with : String8 'a -> String8 'b -> b32
+begins_with : String8 'a -> String8 'b -> b32
+one_of : String8 'a -> String8 'b -> b32
+last_name : String8 'a -> String8 'a
+past_marks : String8 'a -> String8 'a
+impl_head : String8 'a -> String8 'a
+impl_type : String8 'a -> String8 'a
+import_makes : String8 'a -> String8 'b -> b32
+imported_inside : Lines 'r ptr -> Node 'r const ptr -> b32 -> b32
+type Spot ('r : region)
+Spot.ext : String8 'r
+Spot.file : String8 'r
+Spot.before : String8 'r
+Spot.last : String8 'r
+Spot.after : String8 'r
+spot_of : Lines 'r ptr -> String8 'r -> Ref 'a const ptr -> Spot 'r
+spot_defined : Edit 'r ptr -> Ix node -> Lines 'r ptr -> String8 'r -> Spot 'r
+names_a_field : Spot 'r ptr -> b32
+names_a_type : Spot 'r ptr -> b32
+bare_is_another : Edit 'r ptr -> Ix node -> Spot 'r ptr -> Spot 'r ptr -> b32
+bare_itself : Edit 'r ptr -> Ix node -> Lines 'r ptr -> Spot 'r ptr -> Spot 'r ptr -> Itself
+itself_at : Edit 'r ptr -> Ix node -> Ref 'a const ptr -> Itself
 renamed_whole : Edit 'r ptr -> Ix node -> b32
 op_rename : Edit 'r ptr -> Id 'r -> String8 'r -> String8 'r -> b32
 op_new : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32

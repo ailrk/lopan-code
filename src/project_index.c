@@ -1494,6 +1494,15 @@ internal b32 class_is_near(Matcher *m, Matching *mt, PRef *r, Match *match) {
     return b_false;
 }
 
+/* Where a definition is named inside itself: no edge, as for its own name (add_def_sites), but a rename needs it. A guess: of
+ * `x.f()` in f it isn't known whose f it is, and only the edit looks at the text (a name that a library's things have isn't it) */
+internal void add_self_site(Matcher *m, Matching *mt, PRef *r, PlaceAt node) {
+    PNode *n = &mt->f->nodes[node];
+    if (r->common || !Str8Match(atom_str(m->p, r->name), n->name) || !Str8Match(place_id(m->p, mt->f, node), n->id))
+        return;
+    Idx_AddRef(m->ix, Str8Lit("def"), n->id, r->line, r->col, n->name, n->id, b_true);
+}
+
 /* one mention: matched, and if it means something, an edge and a mention in the index. False: it isn't sure that it means that, and
  * nothing else */
 internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
@@ -1535,6 +1544,7 @@ internal b32 match_mention(Matcher *m, Matching *mt, PRef *r) {
         if (Str8Match(mn.type, Str8Lit("call"))) {
             s->line = s->count++ ? Min(s->line, r->line) : r->line;
         }
+        add_self_site(m, mt, r, match.node);
         return !r->member || mn.candidates < 2;
     }
     b32 found = here == Found_It;

@@ -140,6 +140,7 @@ within_reach : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> Mention 'r ptr -> M
 note_unsure : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> PRef ptr -> unit
 say_unsure : Matcher 'r 'x 't ptr -> unit
 class_is_near : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> PRef ptr -> Match ptr -> b32
+add_self_site : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> PRef ptr -> PlaceAt -> unit
 match_mention : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> PRef ptr 'r -> b32
 say_selfs : Matcher 'r 'x 't ptr -> Matching 'r 'm ptr -> unit
 match_file : Matcher 'r 'x 't ptr -> FileAt -> unit

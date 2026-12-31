@@ -684,6 +684,64 @@ if [ "$(uname)" = Linux ] && ${CC:-cc} -shared -fPIC -o "$t/refuse.so" "$shared/
     edit "$half" - < "$t/half.undo" > /dev/null 2>&1 || true
     check "edit: an operation left half done prints the undo of that half ($(cat "$t/half.why"))" '[ "$gone" = gone ] && [ "$was" = "$(cd "$half" && find . -type f | sort | xargs md5sum)" ]'
 fi
+# overloads in boxes of their own: which of them a call means isn't known, so none is renamed, and that is said
+ov=$t/overloads
+mkdir -p "$ov"
+printf 'int f(int a) {\n    return a;\n}\n\nint other() { return 1; }\n\nint f(const char *s) {\n    return 1;\n}\n\nint g() {\n    return f(1) + f("a");\n}\n' > "$ov/one.cc"
+printf 'int two(int a) {\n    return a;\n}\nint between() { return 1; }\nint two(const char *s) {\n    return 1;\n}\n' > "$ov/two.hh"
+printf '#include "two.hh"\nint h() { return two("b") + two(1); }\n' > "$ov/two.cc"
+cat > "$ov/x.hh" <<'X'
+struct X {
+    static int part(int a) {
+        return a;
+    }
+    static int part(const char *s);
+    int size() { return 1; }
+};
+struct Y {
+    int size() { return 2; }
+};
+X
+cat > "$ov/x.cc" <<'X'
+#include "x.hh"
+int X::part(const char *s) {
+    return 1;
+}
+int use_x(X &x) { return X::part("a"); }
+X
+printf 'class J {\n    int over(int a) { return a; }\n    int apart() { return 1; }\n    int over(String s) { return over(1); }\n}\n' > "$ov/J.java"
+printf 'int pair(int a) { return a; }\n\nint pair(long a) { return 1; }\nint g() { return pair(1); }\n' > "$ov/pair.cc"
+printf 'namespace N {\nint go(int b);\n}\n' > "$ov/n.hh"
+printf '#include "n.hh"\nint N::go(int b) { return b; }\nint use_go() { return N::go(1); }\n' > "$ov/n.cc"
+printf 'int proto(int b);\n' > "$ov/c.h"
+printf '#include "c.h"\nint proto(int b) { return b; }\n' > "$ov/c.c"
+printf '#include "c.h"\nint use_c(void) { return proto(1); }\n' > "$ov/d.c"
+printf 'static int own(void) { return 1; }\nint use_a(void) { return own(); }\n' > "$ov/a.c"
+printf 'static int own(void) { return 2; }\nint use_b(void) { return own(); }\n' > "$ov/b.c"
+printf 'package a\n\ntype A struct{ n int }\ntype B struct{ n int }\n\nfunc (a *A) Get() int { return a.n }\n\nvar x = 1\n\nfunc (b *B) Get() int { return b.n }\n' > "$ov/a.go"
+rm -rf "$t/overloads-want"
+cp -r "$ov" "$t/overloads-want"
+for id in 'one.cc#f' 'one.cc#f~2' 'two.hh#two' 'two.hh#two~2' 'x.hh#X.part' 'J.java#J.over' 'J.java#J.over~2'; do
+    out=$(edit "$ov" rename "$id" '' renamed 2>&1) && out="done: $out"
+    check "edit: one of two overloads isn't renamed: $id (said: $out)" 'diff -r "$ov" "$t/overloads-want" > /dev/null && [ "$out" = "2 functions have this name; rename them in the editor" ]'
+    rm -rf "$ov"
+    cp -r "$t/overloads-want" "$ov"
+done
+out=$(edit "$ov" rename 'x.cc#part' '' renamed 2>&1) && out="done: $out"
+check "edit: a function written outside its class isn't renamed, for the class declares it (said: $out)" 'diff -r "$ov" "$t/overloads-want" > /dev/null && [ "$out" = "part is declared in its class too; rename it in the editor" ]'
+edit "$ov" rename 'n.cc#go' '' went > /dev/null
+check "edit: ... but one of a namespace is, with its declaration" '[ "$(grep -l "went(int b)" "$ov/n.cc" "$ov/n.hh" | wc -l)" = 2 ] && grep -q "N::went(1)" "$ov/n.cc"'
+edit "$ov" rename 'c.c#proto' '' told > /dev/null
+check "edit: ... and a function of C, with its prototype and a call elsewhere" '! grep -q proto "$ov"/*.[ch] && [ "$(grep -l "told(" "$ov"/*.[ch] | wc -l)" = 3 ]'
+edit "$ov" rename 'pair.cc#pair' '' both > /dev/null
+check "edit: overloads in one box are renamed together" '[ "$(grep -c "both(" "$ov/pair.cc")" = 3 ] && ! grep -q "pair(" "$ov/pair.cc"'
+edit "$ov" rename 'a.c#own' '' mine > /dev/null
+check "edit: a function is renamed though another file has one of its name" '[ "$(grep -c "mine(" "$ov/a.c")" = 2 ] && [ "$(grep -c "own(" "$ov/b.c")" = 2 ]'
+edit "$ov" rename 'x.hh#X.size' '' count > /dev/null
+check "edit: ... or another class" 'grep -q "int count() { return 1; }" "$ov/x.hh" && grep -q "int size() { return 2; }" "$ov/x.hh"'
+edit "$ov" rename 'a.go#Get' '' Take > /dev/null
+check "edit: ... or another type, in Go" 'grep -q "A) Take()" "$ov/a.go" && grep -q "B) Get()" "$ov/a.go"'
+
 # a rename reaches every file that uses the name, however many (it once stopped at 256)
 rn=$t/many
 mkdir -p "$rn" && printf 'int helper(int x);\n' > "$rn/h.h" && printf '#include "h.h"\nint helper(int x) { return x; }\n' > "$rn/h.c"

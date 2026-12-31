@@ -19,6 +19,10 @@
   what X has is found from inside it: a type, a value or a function of X led nowhere, or to another one of that name.
 - C++: a local variable that is a reference, or comes from `auto [x, y]`, `for (auto &x : list)` or `if (int x = f())`, is known as one. Its name
   led to a function of that name. A local ends with its block; it counted to the end of the function.
+- Renaming a function from the map could report success and leave broken code; it is refused now, with the reason. A C++ function written
+  outside its class (`int X::f() {}`) was renamed without its declaration in the class. And of several functions of one name in one
+  class or file (overloads), one was renamed, and calls that meant another with it, or none. Overloads right below each other are still
+  renamed together.
 - C++: of two enums of one name (`Meta::Kind` and `Other::Kind`), `Other::Kind::None` leads to the one it names. A value of an `enum class` is no
   name by itself, so a class called the same is found: in kakoune, 793 mentions of its class `String` led nowhere.
 - `x.name` is no local variable, whatever is called `name` there: in `w = c.w()` the call wasn't seen.

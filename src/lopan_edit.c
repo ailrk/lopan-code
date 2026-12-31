@@ -633,6 +633,13 @@ internal String8 import_fresh(Edit *e, ImportFix *fx, Import *im, Path importer1
     return (String8){ 0 };
 }
 
+/* (what lang/frontends has as C++, and .h, which may be) */
+internal b32 is_cpp(Path path) {
+    String8 ext = Str8Skip(path.s, path_no_ext(path.s).size);
+    return Str8Match(ext, Str8Lit(".cc")) || Str8Match(ext, Str8Lit(".cpp")) || Str8Match(ext, Str8Lit(".cxx")) ||
+           Str8Match(ext, Str8Lit(".hh")) || Str8Match(ext, Str8Lit(".hpp")) || Str8Match(ext, Str8Lit(".h"));
+}
+
 internal b32 is_python(Path path) {
     String8 ext = Str8Skip(path.s, path_no_ext(path.s).size);
     return Str8Match(ext, Str8Lit(".py")) || Str8Match(ext, Str8Lit(".pyi"));
@@ -1443,6 +1450,136 @@ internal b32 name_char(u8 c) {
            c >= 0x80;
 }
 
+/* ---- what the rename of a function would leave behind ---- */
+
+internal b32 is_function(Node const *n) {
+    return is_kind(n, "fn") || is_kind(n, "method");
+}
+
+/* where the last <...> or (...) of s begins, if s ends in one; else its end */
+internal usize bracket_start(String8 s, u8 open, u8 close) {
+    u32 depth = 0;
+    for (usize i = s.size; i-- > 0;) {
+        depth += s.str[i] == close;
+        if (!depth)
+            return s.size;
+        depth -= s.str[i] == open;
+        if (!depth)
+            return i;
+    }
+    return s.size;
+}
+
+/* What stands right before the name where a function is defined, if it says whose it is: `X::` of `int X::f()`, `M.` of Lua's
+ * `function M.f()`, `(a *A)` of Go's `func (a *A) f()` */
+internal String8 owner_written(Edit *e, u32 at) {
+    Index *ix = e->ix;
+    u32 file = file_of(ix, at);
+    for (u32 i = 0; i < ix->ref_count && file != NONE; i++) {
+        Ref *r = ref_of(ix, i);
+        if (r->dst != at || !Str8Match(r->type, Str8Lit("def")) || !Str8Match(r->name, node_of(ix, at)->name))
+            continue;
+        Lines l = lines_of(e->arena, text_of(e, path_node(node_of(ix, file))));
+        String8 before = lines_get(&l, edit_line(r->line), edit_line(r->line));
+        before = Str8Prefix(before, r->col ? r->col - 1 : 0);
+        usize b = before.size;
+        while (b && before.str[b - 1] == ' ')
+            b--;
+        if (b < before.size)
+            return Str8Skip(Str8Prefix(before, b), bracket_start(Str8Prefix(before, b), '(', ')'));
+        while (b) {
+            u8 c = before.str[b - 1];
+            usize start = c == '>' ? bracket_start(Str8Prefix(before, b), '<', '>') : b;
+            if (start < b)
+                b = start;
+            else if (name_char(c) || c == ':' || c == '.')
+                b--;
+            else
+                break;
+        }
+        return Str8Skip(before, b);
+    }
+    return (String8){ 0 };
+}
+
+/* the X of `X::`, `N::X::` and `X<T>::`; empty if it isn't written so */
+internal String8 class_written(String8 owner) {
+    if (!Str8Match(Str8Suffix(owner, 2), Str8Lit("::")))
+        return (String8){ 0 };
+    String8 s = Str8Chop(owner, 2);
+    s = Str8Prefix(s, bracket_start(s, '<', '>'));
+    usize b = s.size;
+    while (b && name_char(s.str[b - 1]))
+        b--;
+    return Str8Skip(s, b);
+}
+
+/* does the file of a include the file of b, or is it the same? */
+internal b32 file_sees(Index *ix, u32 a, u32 b) {
+    u32 from = file_of(ix, a), to = file_of(ix, b);
+    for (u32 i = 0; i < ix->edge_count && from != to; i++) {
+        Edge *d = edge_of(ix, i);
+        if (d->type_id == Edge_Import && d->dst == to && file_of(ix, d->src) == from)
+            return b_true;
+    }
+    return from == to;
+}
+
+/* can f, inside a box, be in the class that another f, outside of any, is written as X::f of? */
+internal b32 in_and_out(Index *ix, u32 in, u32 out) {
+    u32 box = node_of(ix, in)->parent, around = node_of(ix, out)->parent;
+    return box != NONE && around != NONE && !is_kind(node_of(ix, box), "file") &&
+           is_kind(node_of(ix, around), "file") && file_sees(ix, out, in);
+}
+
+/* C++: `int X::f() {}` is always declared somewhere else too. Is there no declaration that we know to be of it? One in a class
+ * isn't told by the frontend, one in a namespace is */
+internal b32 declared_unseen(Edit *e, u32 at) {
+    Index *ix = e->ix;
+    u32 file = file_of(ix, at);
+    if (file == NONE || !is_cpp(path_node(node_of(ix, file))) || !class_written(owner_written(e, at)).size)
+        return b_false;
+    for (u32 i = 0; i < ix->ref_count; i++) {
+        if (ref_of(ix, i)->dst == at && Str8Match(ref_of(ix, i)->type, Str8Lit("declare")))
+            return b_false;
+    }
+    return b_true;
+}
+
+/* How many functions there are of its name and its owner, in boxes of their own: overloads, of which one is meant by a call, and
+ * which one isn't known. (Those in one box are renamed together) */
+internal u32 overload_boxes(Edit *e, u32 at) {
+    Index *ix = e->ix;
+    Node *n = node_of(ix, at);
+    String8 owner = owner_written(e, at), x = class_written(owner);
+    u32 count = 1;
+    for (u32 k = 0; k < ix->node_count; k++) {
+        Node *o = node_of(ix, k);
+        if (k == at || !Str8Match(o->name, n->name) || !is_function(o))
+            continue;
+        if (o->parent == n->parent)
+            count += Str8Match(owner_written(e, k), owner);
+        else if (x.size && o->parent != NONE && in_and_out(ix, k, at))
+            count += Str8Match(x, node_of(ix, o->parent)->name);
+        else if (n->parent != NONE && in_and_out(ix, at, k))
+            count += Str8Match(class_written(owner_written(e, k)), node_of(ix, n->parent)->name);
+    }
+    return count;
+}
+
+/* a rename that would change only a part of what has to change isn't begun */
+internal b32 renamed_whole(Edit *e, u32 at) {
+    Node *n = node_of(e->ix, at);
+    if (!is_function(n))
+        return b_true;
+    if (declared_unseen(e, at))
+        return fail(e, "%.*s is declared in its class too; rename it in the editor", n->name);
+    u32 boxes = overload_boxes(e, at);
+    if (boxes > 1)
+        return fail(e, "%.*s functions have this name; rename them in the editor", Str8U64(e->arena, boxes));
+    return b_true;
+}
+
 internal b32 op_rename(Edit *e, Id id, String8 hash, String8 name) {
     Index *ix = e->ix;
     u32 at = node_checked(e, id, hash);
@@ -1478,6 +1615,8 @@ internal b32 op_rename(Edit *e, Id id, String8 hash, String8 name) {
     String8 old = n->name;
     if (!old.size)
         return fail(e, "%.*s has no name", id.s);
+    if (!renamed_whole(e, at))
+        return b_false;
     NodeArray files = { 0 };
     for (u32 i = 0; i < ix->ref_count; i++) {
         Ref *r = ref_of(ix, i);

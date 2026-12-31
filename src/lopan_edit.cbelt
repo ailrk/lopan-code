@@ -132,6 +132,7 @@ import_find : Edit 'r ptr -> String8 'a -> String8 'r -> String8 'r ptr -> b32 p
 named_from_root : String8 'a -> String8 'b -> b32
 import_fresh : Edit 'r ptr -> ImportFix 'r ptr -> Import 'r ptr -> Path new 'a -> Path new 'r -> b32 -> b32
     -> String8 'r
+is_cpp : Path any 'a -> b32
 is_python : Path any 'a -> b32
 name_importable : Path any 'a -> String8 'b -> b32
 stale_add : Edit 'r ptr -> Path new 'r -> String8 'r -> unit
@@ -171,6 +172,15 @@ op_move : Edit 'r ptr -> Id 'r -> String8 'r -> Id 'r -> Id 'r -> b32
 op_remove : Edit 'r ptr -> Id 'r -> String8 'r -> b32
 op_write : Edit 'r ptr -> Id 'r -> String8 'r -> String8 'r -> b32
 op_insert : Edit 'r ptr -> Id 'r -> Id 'r -> String8 'r -> b32
+is_function : Node 'r const ptr -> b32
+bracket_start : String8 'a -> u8 -> u8 -> usize
+owner_written : Edit 'r ptr -> Ix node -> String8 'r
+class_written : String8 'r -> String8 'r
+file_sees : Index 'r ptr -> Ix node -> Ix node -> b32
+in_and_out : Index 'r ptr -> Ix node -> Ix node -> b32
+declared_unseen : Edit 'r ptr -> Ix node -> b32
+overload_boxes : Edit 'r ptr -> Ix node -> u32
+renamed_whole : Edit 'r ptr -> Ix node -> b32
 op_rename : Edit 'r ptr -> Id 'r -> String8 'r -> String8 'r -> b32
 op_new : Edit 'r ptr -> String8 'r -> String8 'r -> String8 'r -> b32
 
